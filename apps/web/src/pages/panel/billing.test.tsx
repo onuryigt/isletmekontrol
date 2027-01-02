@@ -430,6 +430,26 @@ describe('abonelik ekranı', () => {
       expect(await screen.findByText('Kart seçildi ama bekleyen ödeme bu karttan da alınamadı.')).toBeInTheDocument();
     });
 
+    it('sonucu belirsiz çekimde yeniden denemeyi önermez', async () => {
+      const o = withCards();
+      o.subscription!.status = 'PAST_DUE';
+      open(o, { 'POST /billing/cards/k1/default': { renewal: 'ERROR' } });
+      await userEvent.click(await screen.findByRole('button', { name: 'Visa •••• 1111: bu kartı kullan' }));
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Bu kartı kullan' }));
+      expect(await screen.findByText('Kart seçildi. Bekleyen ödemenin sonucu henüz belli değil; yeniden ödemeyin. Sonuç gelince burada görünür.')).toBeInTheDocument();
+      expect(screen.queryByText(/yeniden deneyin/)).not.toBeInTheDocument();
+    });
+
+    it('abonelik bitince saklanan kartlar yalnız silinebilir', async () => {
+      const o = withCards();
+      o.account.status = 'READ_ONLY';
+      o.account.reason = 'SUBSCRIPTION_ENDED';
+      o.subscription!.ended = true;
+      open(o);
+      expect(await screen.findByRole('button', { name: 'Visa •••• 1111: sil' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Visa •••• 1111: bu kartı kullan' })).not.toBeInTheDocument();
+    });
+
     it('kullanılmayan kart silinir', async () => {
       const o = withCards();
       o.cards = o.cards!.slice(1);

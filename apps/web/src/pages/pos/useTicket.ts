@@ -614,7 +614,9 @@ export function useTicket(
       // kesin bildiği hesapta; ana kasada öteki kasalar tahsil edemesin diye ayrılır.
       const other: NewOutboxEntry | null = also ? {
         opId: newOpId(), terminalId: rt.terminalId, ticketId: also.ticketId, kind: 'COMMAND',
-        cmd: { type: 'PAY', paymentMethodId: cmd.paymentMethodId, mode: 'AMOUNT', amount: also.remaining, tendered: also.remaining, expectedRemaining: also.remaining, ...(cmd.note ? { note: cmd.note } : {}) },
+        cmd: { type: 'PAY', paymentMethodId: cmd.paymentMethodId, mode: 'AMOUNT', amount: also.remaining, tendered: also.remaining, expectedRemaining: also.remaining, ...(cmd.note ? { note: cmd.note } : {}),
+          // Nakit tek seferde alınır: çekmeceyi ekrandaki hesabın ödemesi açar, bu ödeme dönüşte bir daha açmaz.
+          localPrinted: ['DRAWER'] },
         membershipId: staff.membershipId, staffName: staff.name, createdAt: draft.createdAt, offline: true, closes: rt.autoCloseOnPaid, paymentCurrency: draft.paymentCurrency,
       } : null;
       const otherChanged = () => new ApiError(409, 'Öteki hesap değişti. İki hesap için de para almadan tutarı yeniden kontrol edin.', 'POS_PAY_TOGETHER');
@@ -815,7 +817,10 @@ export function useTicket(
       // §24: kesin kayıt hemen ana kasaya gider; ulaşmazsa kuyruk yeniden dener.
       if (viaHub) void rt.hub.sendPay(opId);
       if (label) void rt.trackPayPrint(stored, label);
-      const res = await outcome;
+      // İki kayıt da yazıldı. Ekrandaki hesap reddedilse bile öteki hesabın nakdi alınmıştır.
+      const res = await outcome.catch((error: unknown) => {
+        throw other ? Object.assign(new ApiError(409, error instanceof Error ? error.message : '', 'POS_PAY_TOGETHER_SAVED'), { cause: error }) : error;
+      });
       const ticket = res.status === 'ok' ? res.ticket : optimisticNow();
       if (!ticket || (ticket.paidTotal ?? 0) + (ticket.pendingTotal ?? 0) > ticket.total) throw review(true);
       if (res.status !== 'ok' && !rt.db.persistent && !ticket.queuedClose) {

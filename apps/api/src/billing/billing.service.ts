@@ -53,6 +53,8 @@ const MANUAL_RETRY_MS = 60_000;
 const CARD_PAGE_MS = 30 * 60_000;
 /** Bir hesapta saklanabilen kart sayısı (kullanılan dahil). */
 const MAX_CARDS = 5;
+/** Kart sayfası açıkken saklanan bir kart seçildi: sayfa artık kartı değiştiremez, tutarı iade edilir. `pendingPayment` de buna bakar. */
+const CARD_SUPERSEDED = 'Doğrulama bitmeden başka bir kart seçildi. Kart eklenmedi. Doğrulama tutarı için iade talep edilir.';
 /** Bu süreden eski sonuçsuz çekim sağlayıcıya sorulur (çekim isteğinin kendisi bu sürede biter). */
 const STUCK_AFTER_MS = 10 * 60_000;
 
@@ -626,10 +628,12 @@ export class BillingService {
   private async renewWithNewCard(accountId: string, now: Date) {
     const sub = await this.db.run({ accountId }, (tx) => tx.subscription.findUnique({ where: { accountId }, select: { status: true } }));
     if (sub?.status !== 'PAST_DUE') return null;
-    const r = await this.renewAccount(accountId, now, { force: true }).catch((e) => {
+    let r: 'RENEWED' | 'FAILED' | 'SKIPPED' | 'ERROR' = await this.renewAccount(accountId, now, { force: true }).catch((e) => {
       this.logger.error(`Kart değişince yenileme yapılamadı (${accountId}): ${(e as Error).message}`);
-      return 'ERROR' as const;
+      return 'SKIPPED' as const;
     });
+    // Sonucu bekleyen bir çekim varsa para alınmış olabilir: "denenemedi" denmez.
+    if (r === 'SKIPPED' && (await this.db.run({ accountId }, (tx) => pendingPayment(tx, now)))) r = 'ERROR';
     this.logger.log(`Kart değişti, bekleyen yenileme: ${r}`);
     return r;
   }
@@ -757,7 +761,10 @@ export class BillingService {
         });
         return { ok: false as const, kind, newly: false, pending: true, reason: PENDING_MESSAGE };
       }
-      await tx.payment.update({ where: { id: paymentId }, data: { status: 'SUCCEEDED', providerRef: result.providerRef, failureReason: null } });
+      await tx.payment.update({ where: { id: paymentId }, data: {
+        status: 'SUCCEEDED', providerRef: result.providerRef, failureReason: null,
+        ...(kind !== 'CARD_UPDATE' && result.paymentMethodLabel ? { methodLabel: result.paymentMethodLabel } : {}),
+      } });
       if (kind === 'AI_CREDITS') {
         // Ödeme alındı: kredi aynı işlemde bakiyeye yazılır (ödeme başına bir kez).
         await walletLock(tx, accountId);
@@ -779,8 +786,9 @@ export class BillingService {
         // Once a replacement page can be issued, the previous page must never
         // replace a more recent card or trigger an automatic past-due charge.
         // Keep the successful verification payment so afterPayment refunds it.
-        if (payment.createdAt.getTime() <= now.getTime() - CARD_PAGE_MS) {
-          const reason = 'Kart doğrulama süresi doldu. Kart değiştirilmedi. Doğrulama tutarı için iade talep edilir.';
+        const superseded = payment.failureReason === CARD_SUPERSEDED;
+        if (superseded || payment.createdAt.getTime() <= now.getTime() - CARD_PAGE_MS) {
+          const reason = superseded ? CARD_SUPERSEDED : 'Kart doğrulama süresi doldu. Kart değiştirilmedi. Doğrulama tutarı için iade talep edilir.';
           await tx.payment.update({ where: { id: paymentId }, data: { failureReason: reason } });
           return { ok: false as const, kind, newly: true, reason };
         }
@@ -1016,6 +1024,8 @@ export class BillingService {
       await this.requirePaid(tx, access.accountId, now);
       const card = await this.cardOf(tx, access.accountId, id);
       if (card.expiresAt && card.expiresAt.getTime() <= now.getTime()) throw new BadRequestException('Bu kartın süresi dolmuş.');
+      // Son seçim geçerlidir: açık kalan kart ekleme sayfası sonradan kartı değiştirip ondan çekim yapmasın.
+      await tx.payment.updateMany({ where: { kind: 'CARD_UPDATE', status: 'PENDING' }, data: { failureReason: CARD_SUPERSEDED } });
       await this.keepCurrentCard(tx, access.accountId, card.provider, card.ref);
       await tx.subscription.update({
         where: { accountId: access.accountId },
@@ -1139,6 +1149,7 @@ export class BillingService {
           id,
           accountId: access.accountId,
           kind: 'UPGRADE',
+          methodLabel: subscription.paymentMethodLabel,
           status: 'PENDING',
           provider: this.provider.key,
           providerRef: `pending:${id}`,
@@ -1252,6 +1263,7 @@ export class BillingService {
           id,
           accountId: access.accountId,
           kind: 'UPGRADE',
+          methodLabel: subscription.paymentMethodLabel,
           status: 'PENDING',
           provider: this.provider.key,
           providerRef: `pending:${id}`,
@@ -1431,6 +1443,7 @@ export class BillingService {
           id,
           accountId,
           kind: 'RENEWAL',
+          methodLabel: sub.provider === this.provider.key ? sub.paymentMethodLabel : null,
           status: 'PENDING',
           provider: this.provider.key,
           providerRef: `pending:${id}`,
@@ -1664,7 +1677,7 @@ function pendingPayment(tx: Tx, now: Date) {
   return tx.payment.findFirst({
     where: { status: 'PENDING', OR: [
       { kind: { notIn: ['CARD_UPDATE', 'AI_CREDITS'] } },
-      { kind: 'CARD_UPDATE', createdAt: { gt: new Date(now.getTime() - CARD_PAGE_MS) } },
+      { kind: 'CARD_UPDATE', createdAt: { gt: new Date(now.getTime() - CARD_PAGE_MS) }, OR: [{ failureReason: null }, { failureReason: { not: CARD_SUPERSEDED } }] },
     ] },
     select: { id: true, kind: true, createdAt: true, provider: true, providerRef: true, totalKurus: true },
     orderBy: { createdAt: 'asc' },

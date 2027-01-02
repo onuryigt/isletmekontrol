@@ -299,7 +299,8 @@ export class BillingNoticeService {
             totalKurus: p.totalKurus,
             vatPercent,
             paidAt: p.updatedAt,
-            methodLabel: rows.subscription?.paymentMethodLabel ?? null,
+            // Kart sonradan değişmiş olabilir: çekilen kart ödemede yazılıdır, eski ödemelerde boştur.
+            methodLabel: p.methodLabel ?? rows.subscription?.paymentMethodLabel ?? null,
             invoice,
             testMode: p.provider === this.payments.key ? this.payments.testMode : p.provider === 'fake',
             link,

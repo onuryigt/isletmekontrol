@@ -1088,6 +1088,7 @@ const dict: Dictionary = {
   'Kart ekleyin.': 'Ajoutez une carte.',
   'Kart seçildi ama bekleyen ödeme bu karttan da alınamadı.': 'La carte est choisie, mais le paiement en attente a échoué avec elle aussi.',
   'Kart seçildi. Bekleyen ödeme şu an denenemedi; birazdan yeniden deneyin.': 'La carte est choisie. Le paiement en attente n’a pas pu être tenté ; réessayez dans un instant.',
+  'Kart seçildi. Bekleyen ödemenin sonucu henüz belli değil; yeniden ödemeyin. Sonuç gelince burada görünür.': 'La carte est choisie. Le résultat du paiement en attente n’est pas encore connu ; ne payez pas à nouveau. Il s’affichera ici dès réception.',
   'Kart silindi.': 'Carte supprimée.',
   'Kartı değiştir': 'Changer de carte',
   'Kartı sil': 'Supprimer la carte',

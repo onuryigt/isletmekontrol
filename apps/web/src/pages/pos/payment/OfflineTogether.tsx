@@ -11,7 +11,7 @@ import { cashRoom as roomOf, type CashRoom } from './cashRoom';
 import { amountsOf, type Method } from './paymentModel';
 
 export type TogetherReason = 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' | 'BUSY' | 'SPLIT' | 'DELIVERY';
-export interface TogetherRow { ticketId: string; version: number; name: string; /** Sadakat müşterisi bağlı. */ member?: boolean; remaining?: number; payments?: Ticket['payments']; reason?: TogetherReason }
+export interface TogetherRow { ticketId: string; version: number; name: string; /** Sadakat müşterisi bağlı. */ member?: boolean; remaining?: number; payments?: Pick<Ticket['payments'][number], 'kind' | 'status' | 'amount'>[]; reason?: TogetherReason }
 
 interface Props {
   ticket: Ticket | null;

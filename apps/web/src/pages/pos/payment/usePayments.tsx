@@ -740,6 +740,13 @@ export function usePayments(d: PaymentDeps) {
         after(result.ticket, before, isTerminalMethod(method) ? { ticket: cur, method, intent, tip: extra.tip ?? 0 } : null, intent.amount, cur, result.paymentId, cardWarning, result.queued, capture);
         return result.ticket;
       } catch (err) {
+        if (also && err instanceof ApiError && err.code === 'POS_PAY_TOGETHER_SAVED') {
+          closeAll();
+          const change = Math.max(0, (extra.tendered ?? 0) - intent.amount);
+          dd.notify({ severity: 'warning', sticky: true,
+            text: [payErrorText(err.cause, tr), alsoText(also), change ? `${say('Para üstü', 'Change')} ${fmtMoney(change, dd.currency)}` : ''].filter(Boolean).join(' ') });
+          return null;
+        }
         if (currentButton && !extra.giftCardNumber && err instanceof ApiError && err.status === 400 && err.code === 'POS_PAY_NOTE_REQUIRED') throw err;
         // Yalnız açık bir ret yeni onay isteyebilir. Belirsiz yanıtı ya da kart çekimini yineleme.
         if (err instanceof ApiError && err.status === 400 && err.code === 'POS_PAY_NOTE_REQUIRED' &&

@@ -9,7 +9,7 @@ export interface CashRoom {
 }
 
 /** Adisyonun bütün nakit payları birlikte sayılır. Bahşiş ve para üstü dahil değildir. */
-export function cashRoom(ticket: Pick<Ticket, 'payments'> | null, limit: TerminalOps['cashLimit'], online: boolean): CashRoom | undefined {
+export function cashRoom(ticket: { payments: Pick<Ticket['payments'][number], 'kind' | 'status' | 'amount'>[] } | null, limit: TerminalOps['cashLimit'], online: boolean): CashRoom | undefined {
   if (!ticket || !limit) return;
   const used = ticket.payments.reduce((sum, p) => p.kind === 'CASH' &&
     ['SUCCESS', 'PENDING', 'PENDING_DEVICE_VOID'].includes(paymentStatus(p)) ? sum + p.amount : sum, 0);

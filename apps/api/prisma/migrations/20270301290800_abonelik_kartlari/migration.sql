@@ -21,3 +21,6 @@ ALTER TABLE "billing_cards" ADD CONSTRAINT "billing_cards_account_id_fkey" FOREI
 ALTER TABLE "billing_cards" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "billing_cards" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON "billing_cards" USING (account_id = app_current_account_id()) WITH CHECK (account_id = app_current_account_id());
+
+-- Makbuz, kart sonradan değişse de çekilen kartı yazsın. Boş kalabilir; eski sürüm okumaz ve yazmaz.
+ALTER TABLE "payments" ADD COLUMN "method_label" TEXT;

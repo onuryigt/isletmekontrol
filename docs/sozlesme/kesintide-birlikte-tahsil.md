@@ -14,8 +14,10 @@
 - Onaydan sonra bağlantının gelmesi ödemeyi durdurmaz; yalnız öteki hesap değiştiyse ya da ödemesi belirsizleştiyse iki ödeme de yazılmaz. Nakit alındıktan sonra durursa yazı toplamı ve iki hesabın adını söyler.
 - Fiş basılırken iki hesap için de kendi tutarıyla yarım ödeme kaydı tutulur; kasa o anda kapanırsa ikisi de kontrol listesinde kalır.
 - Öteki hesabın fişi kasadan basılmaz; kapanış fişi açıksa bağlantı gelince sunucu basar. Tek ortak fiş yoktur.
+- Çekmece bir kez, ekrandaki hesapla açılır: öteki ödeme `localPrinted: ['DRAWER']` taşır, dönüşte sunucu bir daha açmaz; kapanış fişi etkilenmez.
+- Ekrandaki hesap sunucuda reddedilirse bildirim nedenle birlikte öteki hesabın alındığını ve para üstünü söyler.
 - Ödeme ekranı alınan nakdin tamamını ve öteki hesabı adıyla gösterir.
-- Nakit sınırı her hesapta ayrı bakılır.
+- Nakit sınırı her hesapta ayrı bakılır; kuyrukta bekleyen nakit de sayılır.
 
 ## Ne zaman seçilemez
 

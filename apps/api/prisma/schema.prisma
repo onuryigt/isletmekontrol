@@ -1893,6 +1893,8 @@ model Payment {
   periodStart   DateTime      @map("period_start")
   periodEnd     DateTime      @map("period_end")
   failureReason String?       @map("failure_reason")
+  /// Ödemenin alındığı kartın görünen adı (makbuz için). Eski ödemelerde boş.
+  methodLabel   String?       @map("method_label")
   /// Tutar iade edildiyse (kart doğrulama) iade zamanı.
   refundedAt    DateTime?     @map("refunded_at")
   /// AI_CREDITS: bakiyeye yüklenecek kredi (paket + hediye).

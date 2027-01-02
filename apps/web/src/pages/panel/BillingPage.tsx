@@ -247,12 +247,14 @@ type CardRenewal = 'RENEWED' | 'FAILED' | 'SKIPPED' | 'ERROR' | null;
 function cardPicked(renewal: CardRenewal): { severity: 'success' | 'warning'; text: string } {
   if (renewal === 'RENEWED') return { severity: 'success', text: t('Ödeme alındı. Abonelik yenilendi.') };
   if (renewal === 'FAILED') return { severity: 'warning', text: t('Kart seçildi ama bekleyen ödeme bu karttan da alınamadı.') };
+  // Çekim isteği gitti, yanıtı gelmedi: para alınmış olabilir.
+  if (renewal === 'ERROR') return { severity: 'warning', text: t('Kart seçildi. Bekleyen ödemenin sonucu henüz belli değil; yeniden ödemeyin. Sonuç gelince burada görünür.') };
   if (renewal) return { severity: 'warning', text: t('Kart seçildi. Bekleyen ödeme şu an denenemedi; birazdan yeniden deneyin.') };
   return { severity: 'success', text: t('Sonraki ödemeler bu karttan alınacak.') };
 }
 
-/** Saklanan öteki kartlar: biri seçilince ödemeler ondan alınır, kullanılmayan silinir. */
-function OtherCards({ cards, pastDue, testMode }: { cards: SavedCard[]; pastDue: boolean; testMode: boolean }) {
+/** Saklanan öteki kartlar: biri seçilince ödemeler ondan alınır, kullanılmayan silinir. Abonelik bitince yalnız silinir. */
+function OtherCards({ cards, usable, pastDue, testMode }: { cards: SavedCard[]; usable: boolean; pastDue: boolean; testMode: boolean }) {
   const [ask, setAsk] = useState<{ card: SavedCard; remove: boolean } | null>(null);
   const [done, setDone] = useState<ReturnType<typeof cardPicked> | null>(null);
   const invalidate = ['billing', 'me-access'];
@@ -282,7 +284,7 @@ function OtherCards({ cards, pastDue, testMode }: { cards: SavedCard[]; pastDue:
               <Typography variant="body2" sx={{ flex: 1, minWidth: 160 }}>
                 {c.expiresAt && !expired ? t('{kart} (son kullanma {ay})', { kart: c.label, ay: monthYear(c.expiresAt) }) : c.label}
               </Typography>
-              {expired ? <Chip size="small" color="warning" label={t('Süresi doldu')} /> : (
+              {expired ? <Chip size="small" color="warning" label={t('Süresi doldu')} /> : usable && (
                 <Button size="small" aria-label={t('{kart}: bu kartı kullan', { kart: c.label })} onClick={() => start(c, false)}>{t('Bu kartı kullan')}</Button>
               )}
               <Button size="small" color="error" aria-label={t('{kart}: sil', { kart: c.label })} onClick={() => start(c, true)}>{t('Sil')}</Button>
@@ -385,7 +387,7 @@ function StatusCard({ o }: { o: BillingOverview }) {
             {notice}
           </Alert>
         )}
-        {canUpdateCard && o.cards && <OtherCards cards={o.cards} pastDue={s?.status === 'PAST_DUE'} testMode={o.provider.testMode} />}
+        {o.cards && <OtherCards cards={o.cards} usable={canUpdateCard} pastDue={s?.status === 'PAST_DUE'} testMode={o.provider.testMode} />}
         <ErrorAlert error={retry.error} />
         {full && (
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 2 }}>

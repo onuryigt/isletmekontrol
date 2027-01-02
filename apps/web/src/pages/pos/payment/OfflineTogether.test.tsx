@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
+import { ApiError } from '../../../api/client';
 import type { Ticket } from '../../../lib/pos';
 import * as localPrint from '../offline/localPrint';
 import { HubLink } from '../offline/hub/link';
@@ -88,7 +89,9 @@ describe('kesintide iki hesabı birlikte alma', () => {
     await waitFor(() => expect(pays(srv)).toHaveLength(2), { timeout: 5000 });
     const own = pays(srv).find(p => p.ticketId !== 'tk-masa3')!, other = pays(srv).find(p => p.ticketId === 'tk-masa3')!;
     expect(own).toMatchObject({ paymentMethodId: CASH, amount: 6000, expectedRemaining: 6000, tendered: 14000 });
-    expect(other).toMatchObject({ paymentMethodId: CASH, amount: 6000, expectedRemaining: 6000, tendered: 6000 });
+    // Çekmece ekrandaki hesapla bir kez açılır: öteki hesabın ödemesi dönüşte yeniden açmaz.
+    expect(other).toMatchObject({ paymentMethodId: CASH, amount: 6000, expectedRemaining: 6000, tendered: 6000, localPrinted: ['DRAWER'] });
+    expect(own.localPrinted ?? []).not.toContain('DRAWER');
     await waitFor(() => expect([...srv.tickets.values()].map(t => t.status)).toEqual(['PAID', 'PAID']));
   });
 
@@ -230,6 +233,37 @@ describe('kesintide iki hesabı birlikte alma', () => {
     renderPos(srv, { signedIn: true });
     const cash = await toCash(await openTogether(srv));
     expect(!!within(cash).queryByText(/Sınır ₺/)).toBe(warns);
+  });
+
+  it('öteki hesapta kuyrukta bekleyen nakit de sınıra sayılır', async () => {
+    const srv = otherTable({ total: 8000, remaining: 8000, lines: [{ id: 'l-1', menuItemId: pkg.items[0].id, name: 'Çay', quantity: 4, unitPrice: 2000, total: 8000, note: null, taxRateBp: 1000, sent: true }] as unknown as Ticket['lines'] }, {}, { ops: { cashLimit: { mode: 'WARN', limit: 7_000 } } });
+    const list = vi.spyOn(Outbox.prototype, 'forTicket');
+    renderPos(srv, { signedIn: true });
+    const dialog = await openTogether(srv);
+    const box = list.mock.contexts.at(-1) as Outbox;
+    await userEvent.click(within(dialog).getByRole('button', { name: /^(Vazgeç|Kapat)/ }));
+    await act(() => box.add({ opId: 'op-once', terminalId: terminal.id, ticketId: 'tk-masa3', kind: 'COMMAND', cmd: { type: 'PAY', paymentMethodId: CASH, mode: 'AMOUNT', amount: 2000, tendered: 2000, expectedRemaining: 8000 },
+      membershipId: 'm-ayse', staffName: 'Ayşe Yılmaz', createdAt: new Date().toISOString(), offline: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Böl' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Kaç kişiye bölünsün?' })).getByRole('button', { name: 'Başka hesapla' }));
+    const cash = await toCash(await screen.findByRole('dialog', { name: 'İki hesabı birlikte al' }));
+    expect(within(cash).getByText(/Sınır ₺/)).toBeInTheDocument();
+  });
+
+  it('ekrandaki hesap sunucuda reddedilirse öteki hesabın alındığı ve para üstü yine söylenir', async () => {
+    const srv = otherTable();
+    renderPos(srv, { signedIn: true });
+    const cash = await toCash(await openTogether(srv));
+    const submit = OfflineRuntime.prototype.submit;
+    vi.spyOn(OfflineRuntime.prototype, 'submit').mockImplementation(async function (this: OfflineRuntime, ...args) {
+      const { stored } = await submit.apply(this, args);
+      const outcome = Promise.reject(new ApiError(409, 'Adisyon kapanmış.', 'TICKET_CLOSED'));
+      outcome.catch(() => undefined);
+      return { stored, outcome };
+    });
+    await userEvent.type(within(cash).getByLabelText('Alınan nakit'), '200');
+    await userEvent.click(within(cash).getByRole('button', { name: /^Ödemeyi al/ }));
+    expect(await screen.findByText(/Masa 3 · #12: ₺60,00 nakit de alındı\. Para üstü ₺80,00/)).toBeInTheDocument();
   });
 
   it('ana kasada öteki hesap ayrılamazsa hiçbir hesaba ödeme yazılmaz', async () => {

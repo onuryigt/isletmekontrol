@@ -244,7 +244,7 @@ function receiptIdentity(row: Pick<PrintReview, 'opId' | 'ticketId' | 'originTer
 }
 
 /** Birlikte tahsil edilecek öteki adisyon: kalanı ya da neden seçilemediği. */
-export type TogetherDue = { remaining: number; payments: Ticket['payments'] } | { reason: 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' | 'SPLIT' | 'DELIVERY' };
+export type TogetherDue = { remaining: number; payments: Pick<Ticket['payments'][number], 'kind' | 'status' | 'amount'>[] } | { reason: 'AMOUNT' | 'KITCHEN' | 'PAYMENT' | 'GUESTS' | 'SPLIT' | 'DELIVERY' };
 
 export class OfflineRuntime {
   readonly db: PosDb;
@@ -1199,7 +1199,12 @@ export class OfflineRuntime {
         known?.localPriceIssue || !Number.isSafeInteger(t.net) || !Number.isSafeInteger(t.paid)) return { reason: 'AMOUNT' };
     if (view.lines.some(l => !l.sent)) return { reason: 'KITCHEN' };
     const remaining = t.net! - t.paid!;
-    return remaining > 0 ? { remaining, payments: known?.payments ?? [] } : { reason: 'PAYMENT' };
+    if (remaining <= 0) return { reason: 'PAYMENT' };
+    // Nakit sınırı bu cihazın kuyruğunda bekleyen nakdi de sayar.
+    const methods = this.hubMenu(!!known?.tableId)?.catalog?.menu.paymentMethods;
+    const queued = entries.flatMap(e => e.cmd?.type === 'PAY' && methods?.some(m => m.id === (e.cmd as { paymentMethodId?: string }).paymentMethodId && m.kind === 'CASH')
+      ? [{ kind: 'CASH' as const, status: 'PENDING' as const, amount: e.cmd.amount ?? 0 }] : []);
+    return { remaining, payments: [...(known?.payments ?? []), ...queued] };
   }
 
   /** Kesintide adisyonun güncel garsonu: ana kasanın bildirdiği, sonra bu cihazın kuyruğundaki seçim. */
