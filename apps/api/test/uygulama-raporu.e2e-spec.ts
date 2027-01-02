@@ -229,6 +229,20 @@ describe('müşteri uygulaması raporu', () => {
     expect([low.count, low.total, low.items.length]).toEqual([212, 2, 2]);
     expect((await get({ from: D, to: D })).count).toBe(1);
     await k.a.api.get('/mobile-admin/ratings').query({ ...k.q, branchId: k.b.branchId }).expect(404);
+
+    // Memnun kalmayanların tekrar eden konuları; beş yıldızlı yorum sayılmaz, konuya göre süzülen liste sayıyla tutar.
+    expect(all.topics).toBeNull();
+    for (const [stars, comment] of [[3, 'Çok bekledik'], [1, 'sipariş gecikti'], [2, 'çorba soğuktu, servis yavaş'], [5, 'hiç bekletmediniz']] as const) {
+      await k.db.query(`INSERT INTO mobile_ratings (id, account_id, business_id, member_id, kind, ref_id, stars, comment, created_at) VALUES (gen_random_uuid(), $1, $2, $3, 'ORDER', gen_random_uuid(), $4, $5, $6)`, [k.a.accountId, k.a.businessId, m.id, stars, comment, utc(istAt(PAST + 4, 12))]);
+    }
+    const day = { from: istDayAgo(PAST + 4), to: istDayAgo(PAST + 4) };
+    const waits = await get({ ...day, topic: 'WAIT' });
+    expect(waits).toMatchObject({ count: 4, total: 3, topics: { comments: 3, topics: [{ key: 'WAIT', count: 3 }] } });
+    expect(waits.items.map((r: Row) => r.comment).sort()).toEqual(['sipariş gecikti', 'Çok bekledik', 'çorba soğuktu, servis yavaş'].sort());
+    expect(await get({ ...day, topic: 'WAIT', maxStars: 2 })).toMatchObject({ count: 4, total: 2 });
+    expect((await get({ ...day, topic: 'WAIT', page: 2, pageSize: 2 })).items).toHaveLength(1);
+    await k.a.api.get('/mobile-admin/ratings').query({ ...k.q, topic: 'X' }).expect(400);
+    await k.db.query(`DELETE FROM mobile_ratings WHERE created_at = $1`, [utc(istAt(PAST + 4, 12))]);
   });
 
   it('düşük puanlı fişlerde öne çıkan ürün, saat ve bekleme bulunur; az puanda neden yazılmaz', async () => {

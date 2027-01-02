@@ -178,6 +178,20 @@ describe('uygulama değerlendirmeleri', () => {
     expect(paths().filter((p) => p.includes('/causes'))).toEqual([]);
   });
 
+  it('memnun kalmayanların tekrar eden konusu listeyi daraltır; dönem ya da şube değişince seçim kalkar', async () => {
+    get.mockResolvedValue({ ...list, topics: { comments: 7, topics: [{ key: 'WAIT', count: 4 }, { key: 'STAFF', count: 3 }] } });
+    mount(<RatingsTab businessId="b1" branches={[{ id: 'x', name: 'Merkez' }, { id: 'y', name: 'Sahil' }]} />);
+    const box = await screen.findByRole('region', { name: 'Memnun kalmayanlar en çok hangi konuyu yazdı' });
+    expect(box).toHaveTextContent('7 yoruma bakıldı');
+    fireEvent.click(within(box).getByRole('button', { name: 'Bekleme süresi (4)' }));
+    await waitFor(() => expect(paths().at(-1)).toContain('topic=WAIT'));
+    expect(screen.getByRole('button', { name: 'Bekleme süresi (4)' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Şube' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Sahil' }));
+    await waitFor(() => expect(paths().at(-1)).toContain('branchId=y'));
+    expect(paths().at(-1)).not.toContain('topic');
+  });
+
   it('eski sunucuda süzgeç göndermez, düşük yıldızı gelen kayıtlardan seçer; yanıt gönderir', async () => {
     get.mockResolvedValue({ average: 3, count: 2, items: items.map(({ receipt: _x, ...r }) => r) });
     mount(<RatingsTab businessId="b1" branches={[{ id: 'x', name: 'Merkez' }, { id: 'y', name: 'Sahil' }]} />);

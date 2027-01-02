@@ -28,6 +28,7 @@ import { requireMobilePay } from './mobile-pay';
 import { billLeft } from './mobile-refund';
 import { AUTO_RESULT_DAYS, campaignResult } from './campaign-result';
 import { ratingCauses } from './rating-causes';
+import { feedbackTopics, topicsOf, UNHAPPY_STARS } from '../pos/qr/feedback-topics';
 import { pastBaskets } from './past-baskets';
 import { checkAppTip } from '../pos/qr/mobile-tips';
 import { holdMember } from '../loyalty/loyalty-pool';
@@ -47,7 +48,7 @@ const DAY = 86_400_000;
 const badItem = (): never => { throw new BadRequestException('Satış ekranı ürünü bulunamadı.'); };
 const RATE_WINDOW_DAYS = 14;
 /** Düşük puanın nedeni: dönem seçilmemişse bu kadar gün, en çok bu kadar değerlendirme. */
-const CAUSE_DAYS = 90, CAUSE_ROWS = 5_000;
+const CAUSE_DAYS = 90, CAUSE_ROWS = 5_000, TOPIC_ROWS = 5_000;
 /** Uygulama raporu iki yıla kadar açılır; yanıttaki `maxDays` bunu bildirir. */
 const APP_REPORT_MAX_DAYS = 731;
 /** Üye başına haftalık en çok otomatik bildirim (sıklık sınırı). */
@@ -590,7 +591,10 @@ export class MobileExtrasService {
       const count = byStars.reduce((a, r) => a + r._count._all, 0);
       const each = await tx.mobileRating.aggregate({ where: scope, _avg: { productStars: true, serviceStars: true }, _count: { productStars: true, serviceStars: true } });
       const inPage = (r: { stars: number }) => q.maxStars === undefined || r.stars <= q.maxStars;
-      const rows = await tx.mobileRating.findMany({ where: { ...scope, ...(q.maxStars === undefined ? {} : { stars: { lte: q.maxStars } }) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize });
+      // Konu sözcükten bulunur, veritabanı süzemez: memnun kalmayanların yazdıkları burada okunur.
+      const unhappy = (await tx.mobileRating.findMany({ where: { ...scope, stars: { lte: UNHAPPY_STARS }, comment: { not: null } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: TOPIC_ROWS, select: { id: true, stars: true, comment: true } })).map((r) => ({ ...r, mood: null, recommend: null }));
+      const about = q.topic && unhappy.filter((r) => inPage(r) && topicsOf(r.comment).includes(q.topic!)).map((r) => r.id);
+      const rows = await tx.mobileRating.findMany({ where: about ? { ...scope, id: { in: about.slice((page - 1) * pageSize, page * pageSize) } } : { ...scope, ...(q.maxStars === undefined ? {} : { stars: { lte: q.maxStars } }) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: about ? 0 : (page - 1) * pageSize, take: pageSize });
       const names = new Map((await tx.loyaltyMember.findMany({ where: { id: { in: rows.map((r) => r.memberId) } }, select: { id: true, name: true, code: true } })).map((m) => [m.id, `${m.name} · ${m.code}`]));
       const branches = new Map((await tx.branch.findMany({ where: { businessId }, select: { id: true, name: true } })).map((b) => [b.id, b.name]));
       if (q.branchId && !branches.has(q.branchId)) throw new NotFoundException('Şube bulunamadı.');
@@ -610,8 +614,9 @@ export class MobileExtrasService {
         /** Ürün ve servis puanının ortalaması yalnız onu verenlerdendir. */
         parts: { product: { average: each._avg.productStars, count: each._count.productStars }, service: { average: each._avg.serviceStars, count: each._count.serviceStars } },
         from: p?.fromDay ?? null, to: p?.toDay ?? null, distribution, paged: true, page, pageSize, causes: true,
-        /** Listenin (yıldız süzgeci dahil) toplam satırı. */
-        total: byStars.filter(inPage).reduce((a, r) => a + r._count._all, 0),
+        topics: feedbackTopics(unhappy),
+        /** Listenin (yıldız ve konu süzgeci dahil) toplam satırı. */
+        total: about ? about.length : byStars.filter(inPage).reduce((a, r) => a + r._count._all, 0),
         items: rows.map((r) => ({ ...r, memberName: names.get(r.memberId) ?? '–', branchName: r.branchId ? (branches.get(r.branchId) ?? null) : null, receipt: receiptOf(r), products: products.get(receipts.get(r.refId)?.saleId ?? '') ?? [], tip: tips.get(receipts.get(r.refId)?.saleId ?? '') ?? null })),
       };
     });

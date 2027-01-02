@@ -13,7 +13,7 @@ export interface FeedbackTopics { comments: number; topics: { key: Topic; count:
 
 /** Bir iki yorum tekrar sayılmaz. */
 const MIN = 3;
-const UNHAPPY_STARS = 3;
+export const UNHAPPY_STARS = 3;
 
 /** Sade harfli, baştan sözcük sınırlı kalıplar: "geç geldi" aranır, "gece" ve "geçen" değil. */
 const WORDS: Record<Topic, RegExp> = {

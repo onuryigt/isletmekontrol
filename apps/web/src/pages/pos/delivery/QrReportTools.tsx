@@ -1,6 +1,7 @@
 import { Autocomplete, TextField } from '@mui/material';
 import { Link } from 'react-router-dom';
-import { t as translate, tx } from '../../../i18n';
+import { t as translate } from '../../../i18n';
+import { FEEDBACK_TOPIC_LABEL } from '../../../lib/feedbackTopics';
 import { fmtMoney } from '../../../lib/format';
 import { panelPath, panelWhen, type FeedbackTopic, type QrReport } from './types';
 
@@ -76,16 +77,11 @@ export function LowScores({ data, search }: { data: NonNullable<QrReport['lowSco
   </section>;
 }
 
-const TOPIC_LABEL: Record<FeedbackTopic, string> = {
-  WAIT: tx('Bekleme süresi'), COLD: tx('Yemeğin sıcaklığı'), TASTE: tx('Yemeğin tadı'), PRICE: tx('Fiyatlar hakkında'), PORTION: tx('Porsiyonun büyüklüğü'),
-  CLEAN: tx('Temizlik ve hijyen'), STAFF: tx('Garson ve hizmet'), WRONG: tx('Yanlış ya da eksik ürün'), NOISE: tx('Gürültü ve müzik'),
-};
-
 /** Memnun kalmayanların yorumlarında tekrar eden konular; dokununca yalnız o yorumlar listelenir. */
 export function FeedbackTopics({ data, value, latest, onPick }: { /** Liste aralığın tümünü taşımıyorsa taşıdığı görüş sayısı. */ latest?: number; data: NonNullable<QrReport['topics']>; value: FeedbackTopic | null; onPick(key: FeedbackTopic | null): void }) {
   const title = translate('Memnun kalmayanlar en çok hangi konuyu yazdı');
   return <section className="stack" aria-label={title}><h3>{title}</h3>
-    <div className="row">{data.topics.map(x => <button type="button" key={x.key} aria-pressed={value === x.key} onClick={() => onPick(value === x.key ? null : x.key)}>{translate(TOPIC_LABEL[x.key])} ({x.count})</button>)}</div>
+    <div className="row">{data.topics.map(x => <button type="button" key={x.key} aria-pressed={value === x.key} onClick={() => onPick(value === x.key ? null : x.key)}>{translate(FEEDBACK_TOPIC_LABEL[x.key])} ({x.count})</button>)}</div>
     <small>{translate('3 yıldız ve altı ya da olumsuz {n} yoruma bakıldı. Sayı, konunun geçtiği yorumlardır; içinde övgü de olabilir. Okumak için konuya dokunun.', { n: data.comments })}</small>
     {!!value && !!latest && <small role="note">{translate('Liste yalnız son {n} görüşü taşır; daha eski yorumlar sayıya girer, listede görünmez.', { n: latest })}</small>}
   </section>;

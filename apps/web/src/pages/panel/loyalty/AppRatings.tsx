@@ -14,6 +14,7 @@ import { DateRangeField } from '../../../components/table/DateRangeField';
 import { SectionCard, StatTile, StatusBadge } from '../../../components/ui';
 import { t as translate } from '../../../i18n';
 import { type DayRange, presetRange } from '../../../lib/dateRange';
+import { FEEDBACK_TOPIC_LABEL, type FeedbackTopic, type FeedbackTopicCounts } from '../../../lib/feedbackTopics';
 import { fmtDateTime, fmtMoney, fmtNumber } from '../../../lib/format';
 import { useAccountMutation } from '../../../lib/queries';
 import { useSession } from '../../../lib/session';
@@ -27,7 +28,7 @@ interface RatingRow {
   tip?: { amount: number; currency: string | null } | null;
   receipt?: { receiptNo: string | null; ticketNumber: number | null; link: string | null } | null;
 }
-export interface RatingList { paged?: boolean; /** Düşük puanların nedeni sorulabilir. */ causes?: boolean; average: number | null; count: number; distribution?: Record<string, number>; parts?: Record<'product' | 'service', { average: number | null; count: number }>; total?: number; items: RatingRow[] }
+export interface RatingList { paged?: boolean; /** Düşük puanların nedeni sorulabilir. */ causes?: boolean; average: number | null; count: number; distribution?: Record<string, number>; parts?: Record<'product' | 'service', { average: number | null; count: number }>; /** Memnun kalmayanların yorumlarında tekrar eden konular (eski sunucuda yok). */ topics?: FeedbackTopicCounts | null; total?: number; items: RatingRow[] }
 const PAGE = 25;
 const partsOf = (r: RatingRow) => [r.productStars && translate('Ürün {puan}', { puan: r.productStars }), r.serviceStars && translate('Servis {puan}', { puan: r.serviceStars })].filter(Boolean).join(' · ');
 
@@ -45,6 +46,7 @@ export function RatingsTab({ businessId, branches = [], editItems = false }: { b
   const [range, setRange] = useState<DayRange | null>(null);
   const [branchId, setBranchId] = useState('');
   const [low, setLow] = useState(false);
+  const [picked, setPicked] = useState<{ key: FeedbackTopic | null; scope: string } | null>(null);
   const [page, setPage] = useState(0);
   const [reply, setReply] = useState<RatingRow | null>(null);
   const [text, setText] = useState('');
@@ -58,9 +60,15 @@ export function RatingsTab({ businessId, branches = [], editItems = false }: { b
   const paged = base.data?.paged === true;
   // İşletme değişince eski şubenin süzgeci gönderilmez.
   const branch = branches.some((b) => b.id === branchId) ? branchId : '';
+  const scope = { ...(range ? { from: range.from, to: range.to } : {}), ...(branch ? { branchId: branch } : {}) };
+  const scopeKey = JSON.stringify([businessId, scope]);
+  // Başka dönemde, şubede ya da işletmede konu listede olmayabilir; seçim yalnız yapıldığı yerde geçerlidir.
+  const topic = picked?.scope === scopeKey ? picked.key : null;
+  const asked = read({ ...scope, ...(low ? { maxStars: '2' } : {}), ...(topic ? { topic } : {}), page: String(page + 1), pageSize: String(PAGE) });
   const view = useQuery({
-    ...read({ ...(range ? { from: range.from, to: range.to } : {}), ...(branch ? { branchId: branch } : {}), ...(low ? { maxStars: '2' } : {}), page: String(page + 1), pageSize: String(PAGE) }),
-    enabled: paged,
+    ...asked, queryKey: [...asked.queryKey, scopeKey], enabled: paged,
+    // Yalnız konu, yıldız ya da sayfa değişince ekran boşalmaz; basılan düğme yerinde kalır.
+    placeholderData: (prev: RatingList | undefined, from) => (from?.queryKey.at(-1) === scopeKey ? prev : undefined),
   });
   const q = paged ? view : base;
   const filter = (fn: () => void) => { fn(); setPage(0); };
@@ -69,7 +77,7 @@ export function RatingsTab({ businessId, branches = [], editItems = false }: { b
   const rows = (q.data?.items ?? []).filter((r) => paged || !low || r.stars <= 2);
   const open = (r: RatingRow) => { send.reset(); setReply(r); setText(r.reply ?? ''); };
   const kindOf = (r: RatingRow) => (r.kind === 'ORDER' ? translate('Uygulama siparişi') : translate('Ziyaret'));
-  const filtered = !!range || !!branch || low;
+  const filtered = !!range || !!branch || low || !!topic;
   return (
     <Stack spacing={2} data-tour="k-mobil-degerlendirme">
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }}>
@@ -103,6 +111,7 @@ export function RatingsTab({ businessId, branches = [], editItems = false }: { b
           {base.data.causes && (q.data.distribution?.['1'] ?? 0) + (q.data.distribution?.['2'] ?? 0) >= 3 && (
             <RatingCauses businessId={businessId} editItems={editItems} query={new URLSearchParams({ businessId, ...(range ? { from: range.from, to: range.to } : {}), ...(branch ? { branchId: branch } : {}) }).toString()} />
           )}
+          {q.data.topics && <Topics data={q.data.topics} value={topic} onPick={(k) => filter(() => setPicked({ key: k, scope: scopeKey }))} />}
           {rows.length === 0 ? (
             filtered && q.data.count > 0
               ? <EmptyState title={translate('Bu süzgeçte değerlendirme yok')} text={translate('Yıldız, şube ya da tarih seçimini değiştirin.')} />
@@ -155,6 +164,21 @@ export function RatingsTab({ businessId, branches = [], editItems = false }: { b
         </Dialog>
       )}
     </Stack>
+  );
+}
+
+/** Dokununca yalnız o konunun geçtiği yorumlar listelenir. */
+function Topics({ data, value, onPick }: { data: FeedbackTopicCounts; value: FeedbackTopic | null; onPick(key: FeedbackTopic | null): void }) {
+  return (
+    <SectionCard title={translate('Memnun kalmayanlar en çok hangi konuyu yazdı')} subtitle={translate('3 yıldız ve altı ya da olumsuz {n} yoruma bakıldı. Sayı, konunun geçtiği yorumlardır; içinde övgü de olabilir. Okumak için konuya dokunun.', { n: fmtNumber(data.comments) })}>
+      <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1}>
+        {data.topics.map((x) => (
+          <Button key={x.key} size="small" variant={value === x.key ? 'contained' : 'outlined'} aria-pressed={value === x.key} onClick={() => onPick(value === x.key ? null : x.key)} sx={{ minHeight: { xs: 44, md: 'auto' } }}>
+            {translate(FEEDBACK_TOPIC_LABEL[x.key])} ({fmtNumber(x.count)})
+          </Button>
+        ))}
+      </Stack>
+    </SectionCard>
   );
 }
 
