@@ -974,6 +974,8 @@ const sozluk: Record<string, string> = {
   "{n} şube": "{n} établissements",
   "Bölge: {bolge}": "Région : {bolge}",
   "Format: {format}": "Format : {format}",
+  "Hammadde": "Matière première",
+  "Mamul": "Produit fini",
 };
 
 export default sozluk;

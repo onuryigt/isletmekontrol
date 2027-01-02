@@ -431,7 +431,7 @@ export class PanoHomeService {
       const [invoices, expenses] = await Promise.all([
         invBranches.length && kind !== 'EXPENSE'
           ? tx.ledgerInvoice.findMany({
-              where: { branchId: { in: invBranches.map((b) => b.id) }, status: { not: 'CANCELLED' }, ...(kind ? { kind } : {}) },
+              where: { branchId: { in: invBranches.map((b) => b.id) }, deletedAt: null, status: { not: 'CANCELLED' }, ...(kind ? { kind } : {}) },
               select: {
                 id: true, kind: true, status: true, isReturn: true, documentNo: true, documentDate: true, grandTotal: true, description: true, createdAt: true, createdByName: true,
                 party: { select: { name: true } }, branch: { select: { name: true } }, counterBranch: { select: { name: true } },

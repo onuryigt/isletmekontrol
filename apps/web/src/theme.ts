@@ -318,6 +318,8 @@ export function makeTheme(mode: ColorMode, t: DesignTokens = tokensFor(mode)): T
         styleOverrides: {
           root: {
             borderRadius: 12,
+            // Başlıktaki gizli yazılar (ör. "İşlemler") kapla birlikte kaysın, sayfayı yana taşırmasın.
+            position: 'relative',
             // Kap yana kayar: satırın adı (ilk sütun, varsa onay kutusundan sonraki) ve düğmeler
             // sözcük sözcük bölünmez, sütun genişler. Hücrenin kendi ayarı geçerlidir.
             ':where(&) :where(td.MuiTableCell-body:first-of-type:not(.MuiTableCell-paddingCheckbox), .MuiTableCell-paddingCheckbox + td)': { minWidth: 150 },

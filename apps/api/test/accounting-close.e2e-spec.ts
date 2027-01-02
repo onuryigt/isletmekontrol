@@ -83,6 +83,10 @@ describe('muhasebe kapanışı', () => {
     await api(A).post(`/finance/invoices/${asset.id}/approve`).expect(200);
     assetLineId = (await api(A).get(`/finance/invoices/${asset.id}`).expect(200)).body.lines[0].id;
     draftId = (await api(A).post('/finance/invoices').send(purchase()).expect(201)).body.id;
+    // Silinen taslak kapanışı bekletmez.
+    const silinen = (await api(A).post('/finance/invoices').send(purchase()).expect(201)).body.id;
+    await api(A).delete(`/finance/invoices/${silinen}`);
+    await api(A).get(`/finance/invoices/${silinen}`).expect(404);
 
     const refused = await api(A).post('/accounting/periods/close').send({ businessId: A.businessId, period: prev }).expect(409);
     expect(refused.body.message).toContain('onay bekleyen 1 belge');

@@ -62,9 +62,9 @@ export class StockSetupService {
     requireAny(access, STOCK_LOOKUP_READERS);
     return {
       unitFamilies: Object.entries(UNIT_FAMILIES).map(([key, f]) => ({ key, label: labelText(f.label), base: f.base })),
-      productTypes: Object.entries(PRODUCT_TYPES).map(([key, label]) => ({ key, label })),
+      productTypes: Object.entries(PRODUCT_TYPES).map(([key, label]) => ({ key, label: labelText(label) })),
       movementTypes: Object.entries(MOVEMENT_TYPES).map(([key, t]) => ({ key, label: labelText(t.label), direction: t.direction, reserved: !!t.reserved })),
-      adjustReasons: Object.entries(ADJUST_REASONS).map(([key, label]) => ({ key, label })),
+      adjustReasons: Object.entries(ADJUST_REASONS).map(([key, label]) => ({ key, label: labelText(label) })),
       resetConfirmWord: RESET_CONFIRM_WORD,
       productColumns: PRODUCT_COLUMNS,
       openingColumns: OPENING_COLUMNS,

@@ -210,7 +210,7 @@ export class AccountingService {
     const prev = await tx.accountingPeriod.findFirst({ where: { businessId, period: shiftPeriod(period, -1), status: 'CLOSED' }, select: { closingValue: true } });
     if (prev) opening = prev.closingValue;
 
-    const pendingInvoices = await tx.ledgerInvoice.count({ where: { businessId, status: { in: ['DRAFT', 'PENDING'] }, documentDate: { gte: dbDate(start), lte: dbDate(end) }, kind: { in: ['SALES', 'PURCHASE', 'PAYMENT', 'COLLECTION'] } } });
+    const pendingInvoices = await tx.ledgerInvoice.count({ where: { businessId, deletedAt: null, status: { in: ['DRAFT', 'PENDING'] }, documentDate: { gte: dbDate(start), lte: dbDate(end) }, kind: { in: ['SALES', 'PURCHASE', 'PAYMENT', 'COLLECTION'] } } });
     const flowsDone = reconcile({ opening, closing, ...f });
 
     const maps = await loadMaps(tx, businessId);
