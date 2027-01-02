@@ -63,6 +63,8 @@ export interface AttentionItem {
   severity: AttentionSeverity;
   branchId: string | null;
   branchName: string | null;
+  /** Tek satırda birkaç şubeyi anlatan uyarının şubeleri; yalnız şube sayısı içindir, yanıtta dönmez. */
+  branchIds?: string[];
   /** Olayın anı (sıralama için). */
   at: string;
   /** Panelde gidilecek sayfa. */
@@ -116,15 +118,17 @@ export function sortAttention(items: AttentionItem[]): AttentionItem[] {
 /** Sıralar ve keser. `byBranch` kesilmeden önceki sayıdır: birkaç şubeye bakan kişi önce hangisine gideceğini görür. */
 export function limitAttention(items: AttentionItem[], limit = ATTENTION_LIMIT): { items: AttentionItem[]; total: number; byBranch: { branchId: string; count: number; critical: number }[] } {
   const sorted = sortAttention(items);
+  // Bir şubenin sayısı, o şube seçilince görünen uyarı sayısıdır; işletme geneli uyarılar (reçete birimi, izin talebi) sayılmaz.
   const byBranch = new Map<string, { branchId: string; count: number; critical: number }>();
   for (const i of sorted) {
-    if (!i.branchId) continue;
-    const b = byBranch.get(i.branchId) ?? { branchId: i.branchId, count: 0, critical: 0 };
-    b.count += 1;
-    if (i.severity === 'critical') b.critical += 1;
-    byBranch.set(i.branchId, b);
+    for (const branchId of i.branchIds ?? (i.branchId ? [i.branchId] : [])) {
+      const b = byBranch.get(branchId) ?? { branchId, count: 0, critical: 0 };
+      b.count += 1;
+      if (i.severity === 'critical') b.critical += 1;
+      byBranch.set(branchId, b);
+    }
   }
-  return { items: sorted.slice(0, limit), total: sorted.length, byBranch: [...byBranch.values()] };
+  return { items: sorted.slice(0, limit).map(({ branchIds: _branchIds, ...i }) => i), total: sorted.length, byBranch: [...byBranch.values()] };
 }
 
 /** Sayım farkının önemi: nakit açığı kritik, diğer farklar dikkat. */

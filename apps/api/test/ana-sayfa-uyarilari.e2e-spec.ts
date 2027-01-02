@@ -147,6 +147,44 @@ describe('ana sayfa uyarı ayrıntısı', () => {
     await k.db.query(`UPDATE pos_tickets SET status = 'CANCELLED', closed_at = now() WHERE id = $1`, [b.id]);
   });
 
+  it('şubenin uyarı sayısı, şube seçilince görünenle aynıdır: kritik stok, geciken ve onay bekleyen fatura iki şubede birden', async () => {
+    await api().put('/modules/FINANCE').send({ enabled: true }).expect(200);
+    const branches = [k.A.branchId, second];
+    const WIDE = ['RECIPE_UNIT', 'COST_RISE', 'LEAVE_REQUESTS'];
+    const same = async () => {
+      const all = (await today()).attention;
+      for (const id of branches) {
+        const own = (await today({ branchId: id })).attention.items.filter((i: Row) => !WIDE.includes(i.kind));
+        expect(all.byBranch.find((b: { branchId: string }) => b.branchId === id) ?? { branchId: id, count: 0, critical: 0 })
+          .toEqual({ branchId: id, count: own.length, critical: own.filter((i: Row) => i.severity === 'critical').length });
+      }
+      return all.byBranch.find((b: { branchId: string }) => b.branchId === second)?.count ?? 0;
+    };
+    const start = await same();
+
+    const units = (await api().get('/stock/units').expect(200)).body.items as { abbreviation: string; id: string }[];
+    const unitId = units.find((u) => u.abbreviation === 'kg')!.id;
+    const categoryId = (await api().post('/stock/categories').send({ businessId: k.A.businessId, name: 'Kuru gıda' }).expect(201)).body.id;
+    const productId = (await api().post('/stock/products').send({ businessId: k.A.businessId, categoryId, name: 'Pirinç', unitId, type: 'RAW', criticalLevel: 5 }).expect(201)).body.id;
+    const depots = (await api().get('/stock/warehouses').expect(200)).body.items as { id: string; branchId: string }[];
+    for (const [i, id] of branches.entries()) {
+      await api().post('/stock/entries').send({ warehouseId: depots.find((d) => d.branchId === id)!.id, lines: [{ productId, quantity: 1, unitId, unitPrice: 1000 }] }).expect(201);
+      expect(await same()).toBe(start + i);
+    }
+
+    const partyId = (await api().post('/finance/parties').send({ businessId: k.A.businessId, name: 'Hal Sebze', isSupplier: true }).expect(201)).body.id;
+    let n = 0;
+    const invoice = async (branchId: string) => (await api().post('/finance/invoices').send({
+      branchId, kind: 'PURCHASE', partyType: 'SUPPLIER', partyId, documentNo: `UY-${++n}`, documentDate: istDay(10), dueDate: istDay(3), lines: [{ productName: 'Pirinç', quantity: 1, unit: 'kg', unitPrice: 1000, vatRate: 1 }],
+    }).expect(201)).body.id as string;
+    for (const id of branches) {
+      await api().post(`/finance/invoices/${await invoice(id)}/approve`).send({}).expect(200);
+      await api().post(`/finance/invoices/${await invoice(id)}/submit`).expect(200);
+      await same();
+    }
+    expect(await same()).toBe(start + 3);
+  });
+
   it('birimi ürünle bağdaşmayan ve miktarı eski birimde kalan reçete ayrı uyarıdır', async () => {
     const units = (await api().get('/stock/units').expect(200)).body.items as { abbreviation: string; id: string }[];
     const unit = (a: string) => units.find((u) => u.abbreviation === a)!.id;

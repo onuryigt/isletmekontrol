@@ -30,6 +30,14 @@ describe('dikkat isteyenler', () => {
     expect(r.items[0].id).toBe('x10');
   });
 
+  it('birkaç şubeyi anlatan tek satır her şubede sayılır; şube listesi yanıtta dönmez', () => {
+    const one = { ...item('a', 'critical', '2026-12-12T10:00:00Z'), branchId: 'm' };
+    const both = { ...item('b', 'warning', '2026-12-12T10:00:00Z'), branchIds: ['m', 'k'] };
+    const r = limitAttention([one, both, item('genel', 'info', '2026-12-12T10:00:00Z')]);
+    expect(r.byBranch).toEqual([{ branchId: 'm', count: 2, critical: 1 }, { branchId: 'k', count: 1, critical: 0 }]);
+    expect(r.items.some((i) => 'branchIds' in i)).toBe(false);
+  });
+
   it('nakit açığı kritik, fazlası ve kalem farkı dikkat', () => {
     expect(countSeverity(-340)).toBe('critical');
     expect(countSeverity(120)).toBe('warning');

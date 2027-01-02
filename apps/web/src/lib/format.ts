@@ -159,9 +159,12 @@ export const fmtMoneyWhole = (kurus: number, currency?: string | null) => money(
 /** Sayı, seçilen dilin yazımıyla: "1.234,5" (tr), "1,234.5" (en). */
 export const fmtNumber = (n: number, digits = 2) => numberFormat({ maximumFractionDigits: digits }).format(n);
 
+/** Yüzdeyi orana çevirir; yuvarlama bölmeden önce yapılır, yoksa 4,85 "%4,8" olur. */
+export const pctFraction = (pct: number, digits = 1) => Number(new Intl.NumberFormat('en-US', { maximumFractionDigits: digits, useGrouping: false }).format(pct)) / 100;
+
 /** Yüzde, seçilen dilin yazımıyla: "%23,3" (tr), "23.3%" (en). */
 export function fmtPct(pct: number, digits = 1): string {
-  const s = numberFormat({ style: 'percent', maximumFractionDigits: digits }).format(Math.abs(pct) / 100);
+  const s = numberFormat({ style: 'percent', maximumFractionDigits: digits }).format(pctFraction(Math.abs(pct), digits));
   return `${pct < 0 ? signMark('-') : ''}${s}`;
 }
 

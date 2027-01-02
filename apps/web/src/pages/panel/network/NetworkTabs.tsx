@@ -236,7 +236,8 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
               </TextField>
               <TextField select label={translate('Bölge sorumlusu')} helperText={translate('Seçtiğiniz kişi, kendi rolünün izinleriyle bu bölgedeki bütün şubeleri görür ve yönetir.')} value={region.managerMembershipId} onChange={(e) => setRegion({ ...region, managerMembershipId: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
                 <MenuItem value="">{translate('Seçilmedi')}</MenuItem>
-                {(members.data ?? []).filter((m) => m.status === 'ACTIVE').map((m) => <MenuItem key={m.id} value={m.id}>{m.user.fullName}</MenuItem>)}
+                {/* Yalnız kasada çalışan kişi panele giremez; bölge ona şube açmaz. */}
+                {(members.data ?? []).filter((m) => m.status === 'ACTIVE' && (m.loginType !== 'TILL' || m.id === region.managerMembershipId)).map((m) => <MenuItem key={m.id} value={m.id}>{m.user.fullName}</MenuItem>)}
               </TextField>
             </Stack>
           </DialogContent>

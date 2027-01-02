@@ -770,6 +770,8 @@ export class StockLevelsService {
         stockValue: [...valueByBranch.values()].reduce((a, b) => a + b, 0),
         unpricedCount: unpriced,
         criticalCount: critical.length,
+        /** Kritik ürünü olan bütün şubeler; `critical` listesi ilk 12 satırla kesilir. */
+        criticalBranchIds: [...new Set(critical.map((c) => c.branchId))],
         ...levelCoverage(states),
         critical: critical.slice(0, 12),
         recentMovements: recent,

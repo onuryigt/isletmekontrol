@@ -295,6 +295,15 @@ describe('genel bakış ekranı', () => {
     expect(await screen.findByText('Şu an bakmanız gereken bir şey yok.')).toBeInTheDocument();
   });
 
+  it('tek uyarı tekil yazılır', async () => {
+    const data = todayData();
+    data.attention = { ...data.attention, byBranch: [{ branchId: BRANCH2, count: 1, critical: 1 }, { branchId: BRANCH_ID, count: 1, critical: 0 }] };
+    renderApp('/panel', { ...signedIn, routes: { ...routes(overview()), 'GET /overview/today': data } });
+    const board = await screen.findByRole('region', { name: 'Şubelere göre' });
+    expect(await within(board).findByText('1 kritik uyarı')).toBeInTheDocument();
+    expect(within(board).getByText('1 uyarı')).toBeInTheDocument();
+  });
+
   it('birkaç şubeye bakan kişi şubeleri ekipten önce, uyarı sayılarıyla görür; şubeye dokununca sayfa onunla açılır', async () => {
     const data = todayData();
     data.attention = { ...data.attention, byBranch: [{ branchId: BRANCH2, count: 3, critical: 1 }] };

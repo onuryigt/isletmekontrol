@@ -675,6 +675,7 @@ const dict: Dictionary = {
   '1 gün tükendi, yaklaşık {miktar} satılamadı.': 'Agotado 1 día, unos {miktar} sin vender.',
   '1 ile 95 arasında yazın.': 'Escriba un valor entre 1 y 95.',
   '1 ile 99 arasında tam sayı yazın.': 'Escriba un número entero del 1 al 99.',
+  '1 kritik uyarı': '1 aviso crítico',
   '1 yıldız hiç, 5 yıldız çok. Cevabınız adınızla ürün ekibine gider.': '1 estrella es nada, 5 estrellas es mucho. Su respuesta llega al equipo de producto con su nombre.',
   '1900 ile bu yıl arasında yazın.': 'Escriba un año entre 1900 y el actual.',
   '30 günde {n} adet satıldı': '{n} vendidos en 30 días',
