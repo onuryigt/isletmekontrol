@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PosDrawerSession, Prisma } from '@prisma/client';
 import type { Tx } from '../../db/prisma.service';
 import type { CarriedCollections } from '../../finance/carried-collections';
+import { denominationTotal } from '../../finance/finance';
 import { paymentLines } from '../../finance/finance-common';
 import type { StaffCtx } from '../pos-auth.service';
 import { ensurePosSource } from '../sales-bridge';
@@ -31,6 +32,18 @@ export interface DayTotals {
 }
 
 /**
+ * Günün küpür dökümü. Birden çok sayımda yalnız dökümler sayılan nakdi kuruşu kuruşuna verirse toplanır: bırakılıp
+ * yeniden sayılan para, tek tutarla girilen sayım ya da döviz varsa döküm nakitle tutmaz ve boş kalır.
+ */
+function dayDenominations(counts: SessionCount[], cash: number): SessionCount['denominations'] {
+  if (counts.length === 1) return counts[0].denominations;
+  const pieces = new Map<number, number>();
+  for (const d of counts.flatMap(c => c.denominations ?? [])) pieces.set(d.value, (pieces.get(d.value) ?? 0) + d.count);
+  const list = [...pieces].map(([value, count]) => ({ value, count })).sort((a, b) => b.value - a.value);
+  return denominationTotal(list) === cash ? list : [];
+}
+
+/**
  * Birden çok sayımın gün toplamı. Bir sayımda bırakılıp aynı kasanın sonraki açılışında yeniden
  * sayılan para iki kez toplanmaz; bırakılan toplam, her kasanın son sayımında kalandır. `outside` kasaya girmeyen paradır; `loan` kasası
  * bilinmeyen gider, günün nakit farkında görünür.
@@ -55,7 +68,7 @@ export function dayTotals(sessions: { drawerId: string; opening: number; carryOv
   const foreign = sumForeign(sessions.map(s => s.count.foreign));
   const notes = [...new Set(sessions.flatMap(s => s.count.note ? [s.count.note] : []))];
   return { opening: money(openings - inner), carryOver: total(s => isLast(s) ? s.carryOver : 0), system, noTillMobile: outside.mobile,
-    count: { cash, banks: [...banks.values()], card, mobile, denominations: sessions.length > 1 ? [] : sessions[0].count.denominations, diff,
+    count: { cash, banks: [...banks.values()], card, mobile, denominations: dayDenominations(sessions.map(s => s.count), cash), diff,
       note: notes.join(' · ') || undefined, totalDiff: money(diff.cash + diff.card + diff.mobile), ...(foreign.length ? { foreign } : {}) } };
 }
 

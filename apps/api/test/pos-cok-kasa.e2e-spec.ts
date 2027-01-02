@@ -287,3 +287,20 @@ describe('Kurye nakdi', () => {
     } finally { await app.close(); }
   });
 });
+
+describe('İki kasanın küpür dökümü', () => {
+  let k: Till;
+  beforeAll(async () => { k = await tillKit('Küpür dökümü'); });
+  afterAll(async () => k?.close());
+
+  it('ikisi de küpürle sayılınca gün kapanışına toplam döküm yazılır', async () => {
+    const g = await garden(k);
+    const b = await g.at();
+    const main = await k.open(50000), side = await g.open(b, 30000);
+    await g.close(b, side.id, { cash: undefined, denominations: [{ value: 20000, count: 1 }, { value: 10000, count: 1 }], endDay: false });
+    const end = await k.count(main.id, { cash: undefined, denominations: [{ value: 20000, count: 2 }, { value: 5000, count: 2 }] });
+    const sum = [{ value: 20000, count: 3 }, { value: 10000, count: 1 }, { value: 5000, count: 2 }];
+    expect(end).toMatchObject({ dayEnded: true, cash: 80000, totalDiff: 0, denominations: sum });
+    expect(await k.rows('SELECT counted_cash, denominations FROM cash_closings WHERE branch_id = $1')).toEqual([{ counted_cash: 80000, denominations: sum }]);
+  });
+});

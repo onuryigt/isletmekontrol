@@ -94,6 +94,8 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
     !r.pendingConflict && !draftProblem(r, rows, taken) && roles.some((role) => role.id === r.roleId));
   const review = JSON.stringify([branch, pending, roles]);
   const confirmed = ready && approved === review;
+  // Hatası olmayan satır hiç denenmedi: bağlantı koptuğunda sırada kalır.
+  const failedCount = pending.filter((r) => r.error).length;
   const hasResults = pending.length < rows.length;
 
   function preview() {
@@ -225,7 +227,8 @@ function TeamEditor({ branch, roles, disabled, onSendingChange, onDirtyChange }:
             {!sending && (hasResults || pending.some(row => row.error)) && (
               <Typography role="status" variant="body2">
                 {t('Tamamlandı')} · {rows.length - pending.length} / {rows.length}
-                {pending.length > 0 && <> · {t('Başarısız')} · {pending.length}</>}
+                {failedCount > 0 && <> · {t('Başarısız')} · {failedCount}</>}
+                {pending.length > failedCount && <> · {t('Bekliyor')} · {pending.length - failedCount}</>}
               </Typography>
             )}
             {pending.length > 0 && (
