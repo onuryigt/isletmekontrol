@@ -896,6 +896,8 @@ const sozluk: Record<string, string> = {
   "Bahşiş hesap tutarını aşamaz.": "لا يمكن أن تتجاوز الإكرامية مبلغ الحساب.",
   "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "لا تُقبل الإكرامية مع هذا الدفع. أزل الإكرامية وحاول مرة أخرى.",
   "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "سيوافق النادل على الطلب. ادفع عند الصندوق.",
+  "Satış kanalı geçersiz.": "قناة البيع غير صالحة.",
+  "Satış kanalı satış ayarlarındaki sipariş türlerinde yok. Sayfayı yenileyin.": "قناة البيع هذه ليست ضمن أنواع الطلبات في إعدادات البيع. حدّث الصفحة.",
 };
 
 export default sozluk;

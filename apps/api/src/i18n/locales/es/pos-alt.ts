@@ -896,6 +896,8 @@ const sozluk: Record<string, string> = {
   "Bahşiş hesap tutarını aşamaz.": "La propina no puede superar la cuenta.",
   "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "No se aceptan propinas con este pago. Quite la propina e inténtelo de nuevo.",
   "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Un camarero confirmará el pedido. Pague en la caja.",
+  "Satış kanalı geçersiz.": "Canal de venta no válido.",
+  "Satış kanalı satış ayarlarındaki sipariş türlerinde yok. Sayfayı yenileyin.": "Este canal de venta no está entre los tipos de pedido de los ajustes de venta. Actualiza la página.",
 };
 
 export default sozluk;

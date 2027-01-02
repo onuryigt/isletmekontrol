@@ -24,7 +24,8 @@ import { changeRows, rowsOf } from '../../audit/changes';
 import { QrService, serviceCall } from '../qr/qr.service';
 import { canSell } from '../settings';
 import { actorName } from '../../finance/finance-common';
-import { CommissionDto, commissionOn, commissionView, setCommission } from './commission';
+import { orderTypesOf } from '../qr/kiosk-settings';
+import { CommissionDto, commissionOn, commissionView, OWN_CHANNEL, ownChannelView, setCommission } from './commission';
 import { customers, exportAddresses, phoneOf, removeAddress, saveCustomers } from './customers';
 import { ActionDto, BranchDto, CustomerDto, DecisionDto, ImportDto, MenuDto, OrderDto, PhoneDto, PlatformDto, PrepTimeDto, PriceDto, PROVIDERS, PullDto, RegisterDto, SearchDto, ShiftCloseDto, ShiftDto, SwitchDto, UpdateCustomerDto, ZoneDto, ZoneQuoteDto } from './delivery.dto';
 import { customerCost, customerDetail, pageSizeOf, updateCustomer } from './customer-card';
@@ -188,10 +189,13 @@ export class DeliveryAdminController {
   commission(@CurrentAccess() a: Access, @Id('branchId') id: string, @Body() dto: CommissionDto) {
     return this.run(a, id, async (tx, s) => {
       const { platforms } = await settings(tx, s, true);
+      const own = dto.platform.startsWith(OWN_CHANNEL) ? dto.platform.slice(OWN_CHANNEL.length) : null;
+      const ownChannel = async () => (await ownChannelView(tx, s, await orderTypesOf(tx, s.businessId))).find((c) => c.name === own)?.commission;
+      if (own !== null && !(await ownChannel())) throw new BadRequestException('Satış kanalı satış ayarlarındaki sipariş türlerinde yok. Sayfayı yenileyin.');
       const old = await commissionOn(tx, s, platforms[dto.platform], dto);
       const filled = await setCommission(tx, s, platforms[dto.platform], await actorName(tx, a), dto);
-      await audit(tx, a, { action: 'pos.channel_commission', entityType: 'Branch', entityId: s.branchId, meta: { platform: dto.platform, from: dto.from ?? null, rateBp: dto.rateBp ?? null, filled, ...changeRows(rowsOf({ channel: dto.platform }, { rateBp: old }, { rateBp: dto.rateBp ?? null })) } });
-      return { platform: dto.platform, ...(await commissionView(tx, s, platforms)).get(dto.platform)!, filled };
+      await audit(tx, a, { action: 'pos.channel_commission', entityType: 'Branch', entityId: s.branchId, meta: { platform: dto.platform, from: dto.from ?? null, rateBp: dto.rateBp ?? null, filled, ...changeRows(rowsOf({ channel: own ?? dto.platform }, { rateBp: old }, { rateBp: dto.rateBp ?? null })) } });
+      return { platform: dto.platform, ...(own === null ? (await commissionView(tx, s, platforms)).get(dto.platform)! : (await ownChannel())!), filled };
     });
   }
   @Post('prices')

@@ -896,6 +896,8 @@ const sozluk: Record<string, string> = {
   "Bahşiş hesap tutarını aşamaz.": "Le pourboire ne peut pas dépasser l'addition.",
   "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "Le pourboire n'est pas accepté avec ce paiement. Retirez-le et réessayez.",
   "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Un serveur validera la commande. Veuillez payer à la caisse.",
+  "Satış kanalı geçersiz.": "Canal de vente non valide.",
+  "Satış kanalı satış ayarlarındaki sipariş türlerinde yok. Sayfayı yenileyin.": "Ce canal de vente ne figure pas parmi les types de commande des paramètres de vente. Actualisez la page.",
 };
 
 export default sozluk;

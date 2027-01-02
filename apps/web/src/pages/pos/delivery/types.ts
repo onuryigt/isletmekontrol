@@ -52,6 +52,8 @@ export interface Panel {
   acceptsKioskSettings?: boolean;
   acceptsKioskMembers?: boolean;
   acceptsSalesCounter?: boolean;
+  /** İşletmenin kendi satış kanalları; alan yoksa sunucu eskidir. */
+  ownChannels?: { name: string; commission: NonNullable<Platform['commission']> }[];
   /** Varsa ürüne menüye özel ad ve görsel verilebilir. */
   contentChannels?: string[];
   /** Varsa ürünler menüye özel sıralanabilir. */

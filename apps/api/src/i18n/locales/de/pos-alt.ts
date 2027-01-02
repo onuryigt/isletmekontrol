@@ -896,6 +896,8 @@ const sozluk: Record<string, string> = {
   "Bahşiş hesap tutarını aşamaz.": "Das Trinkgeld darf nicht höher als die Rechnung sein.",
   "Bu ödemede bahşiş alınmıyor. Bahşişi kaldırıp yeniden deneyin.": "Bei dieser Zahlung ist kein Trinkgeld möglich. Entfernen Sie es und versuchen Sie es erneut.",
   "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Die Bestellung wird vom Personal bestätigt. Bitte zahlen Sie an der Kasse.",
+  "Satış kanalı geçersiz.": "Ungültiger Vertriebskanal.",
+  "Satış kanalı satış ayarlarındaki sipariş türlerinde yok. Sayfayı yenileyin.": "Dieser Vertriebskanal ist nicht unter den Bestellarten in den Verkaufseinstellungen. Laden Sie die Seite neu.",
 };
 
 export default sozluk;

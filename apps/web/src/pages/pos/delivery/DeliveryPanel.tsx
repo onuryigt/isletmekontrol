@@ -1,3 +1,4 @@
+import { OwnChannels } from './CommissionSettings';
 import { SeenAll, SeenLine, useSeen } from './FeedbackSeen';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -141,6 +142,7 @@ function Config({ api, section, download, upload, branchId, businessId }: { bran
             : <p className="hint">{translate('Bu kanallardan gelen siparişleri kabul etmek için bağlantıyı açın.')}</p>}
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => !carriers[c.platform] && (!p.bridgeMode || bridgeChannels.includes(c.platform))).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>
+        {!!p.ownChannels?.length && <OwnChannels channels={p.ownChannels} save={save} />}
         {!p.bridgeMode && <div className="p7-admin__connection-group"><h3>{translate('Kurye servisleri')}</h3><p className="hint">{translate('Kendi kuryeniz olmasa da her servisi ayrı açabilirsiniz.')}</p>
           <div className="p7-admin__connection-grid">{p.platforms.filter(c => carriers[c.platform]).map(c => <Connection key={c.platform} c={c} p={p} save={save} api={api} />)}</div>
         </div>}

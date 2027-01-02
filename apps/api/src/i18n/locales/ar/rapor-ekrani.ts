@@ -265,6 +265,9 @@ const dict: Record<string, string> = {
   "Oranı yazmayan matrah": "الوعاء الضريبي بلا نسبة",
   "Oranı yazmayan KDV": "ضريبة القيمة المضافة بلا نسبة",
   "Oranı bilinmiyor": "النسبة غير معروفة",
+  "Kendi kanallarınızın payı": "حصة قنواتك الخاصة",
+  "Komisyon oranı girilen kendi satış kanalınız ayrı satırdır; masada, gel-al ya da paket satılmış olsa da o satırlara katılmaz. Komisyonu satış günündeki oranla hesaplanır.": "قناة البيع الخاصة بك التي أُدخلت نسبة عمولتها لها صف مستقل؛ ولا تُحسب مبيعاتها ضمن صفوف الصالة أو الاستلام أو التوصيل. تُحسب العمولة بنسبة يوم البيع.",
+  "{n} fişte kendi satış kanalınızın komisyon oranı girilmemiş. Komisyon sonrası tutar hesaplanmadı; oranı paket sipariş ayarlarından daha eski bir başlangıç tarihiyle girin.": "إيصالات قناة البيع الخاصة بك دون نسبة عمولة: {n}. لم يُحسب المبلغ بعد العمولة؛ أدخل النسبة في إعدادات التوصيل بتاريخ بدء أقدم.",
 };
 
 export default dict;
