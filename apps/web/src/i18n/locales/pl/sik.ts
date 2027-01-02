@@ -3152,5 +3152,9 @@ const dict: Dictionary = {
   "Yazılı vardiyanız yok": "Nie ma Pan/Pani zaplanowanych zmian",
   "vardiyanızın bitmesine {sure} var": "koniec zmiany za {sure}",
   "Girilmemiş: {alanlar}": "Nie podano: {alanlar}",
+  "{text} not düzenle": "{text}: edytuj notatkę",
+  "{text} not ekle": "{text}: dodaj notatkę",
+  "{gorev}: fotoğraf ya da not ekle": "{gorev}: dodaj zdjęcie lub notatkę",
+  "Fotoğraf ya da not ekle": "Dodaj zdjęcie lub notatkę",
 };
 export default dict;

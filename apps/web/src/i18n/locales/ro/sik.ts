@@ -3152,5 +3152,9 @@ const dict: Dictionary = {
   "Yazılı vardiyanız yok": "Nu aveți ture planificate",
   "vardiyanızın bitmesine {sure} var": "tura se termină peste {sure}",
   "Girilmemiş: {alanlar}": "Necompletat: {alanlar}",
+  "{text} not düzenle": "{text}: editați nota",
+  "{text} not ekle": "{text}: adăugați o notă",
+  "{gorev}: fotoğraf ya da not ekle": "{gorev}: adăugați o fotografie sau o notă",
+  "Fotoğraf ya da not ekle": "Adăugați o fotografie sau o notă",
 };
 export default dict;
