@@ -116,18 +116,21 @@ export function PosPaymentMethodsPage() {
   const [params] = useSearchParams();
   const { units, businessId, setBusinessId } = usePosBusiness(params.get('isletme') ?? '');
   const methods = usePosPaymentMethods(businessId);
-  const usage = usePosPaymentMethodUsage(businessId, !!methods.data?.usage).data;
+  const usage = usePosPaymentMethodUsage(businessId, !!methods.data?.usage);
   const [view, setView] = useState<ArchiveView>('active');
   const [byName, setByName] = useState(false);
   const install = useAccountMutation((api, body: object) => api.post('/pos/payment-methods', { businessId, ...body }), POS_METHODS_INVALIDATE);
   const [editing, setEditing] = useState<MethodRow | 'new' | null>(null);
   const archive = useAccountMutation((api, v: { id: string; archived: boolean }) => api.patch(`/pos/payment-methods/${v.id}`, { archived: v.archived }), POS_METHODS_INVALIDATE);
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
+  const swap = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
   const narrow = useNarrow();
+  // Kullanım satırları liste çizildikten sonra gelip altındaki düğmeleri kaydırmasın; okunamazsa beklenmez.
+  const waiting = !!methods.data?.usage && usage.isPending && !usage.failureCount;
   // D1-4: yalnız açık yöntemler sıralanır.
   const all = (methods.data?.methods ?? []) as MethodRow[];
   const active = all.filter((m) => !m.archived).sort((a, b) => a.sortOrder - b.sortOrder);
-  const sort = useSortable<MethodRow>({ items: active, getId: (m) => m.id, getLabel: (m) => m.name, onReorder: (ids) => reorder.mutateAsync(ids), disabled: !businessId || view !== 'active' || active.length < 2 });
+  const sort = useSortable<MethodRow>({ items: active, getId: (m) => m.id, getLabel: (m) => m.name, onReorder: (ids) => reorder.mutateAsync(ids), disabled: swap.isPending || !businessId || view !== 'active' || active.length < 2 });
 
   if (units.query.isPending) return <Loading />;
   if (units.query.isError) return <ErrorAlert error={units.query.error} />;
@@ -179,7 +182,7 @@ export function PosPaymentMethodsPage() {
             <Button aria-pressed={byName} onClick={() => setByName(!byName)}>{byName ? translate('Kasa sırasına dön') : translate('Ada göre sırala')}</Button>
             <ArchiveToggle value={view} onChange={setView} counts={{ active: active.length, archived: all.filter((m) => m.archived).length }} />
           </Stack>
-          <ErrorAlert error={methods.error ?? archive.error ?? reorder.error ?? install.error} />
+          <ErrorAlert error={methods.error ?? archive.error ?? reorder.error ?? swap.error ?? install.error} />
           {methods.data && view === 'active' && <Stack data-tour="pos-odeme-hazir" direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ mb: 1 }}>
             <Typography variant="body2">{translate('Hazır yöntemler')}</Typography>
             {Object.entries({ Multinet: 'MULTINET', Sodexo: 'PLUXEE', Ödenmez: null }).map(([name, provider]) => {
@@ -197,14 +200,14 @@ export function PosPaymentMethodsPage() {
             </Typography>
           )}
           {sortable && sort.live}
-          {usage && view === 'active' && <MethodSwapHint key={businessId} usage={usage} methods={active} busy={reorder.isPending} onSwap={(ids) => reorder.mutate(ids)} />}
+          {usage.data && view === 'active' && <MethodSwapHint key={businessId} usage={usage.data} methods={active} busy={swap.isPending || reorder.isPending} onSwap={(ids) => swap.mutateAsync(ids)} />}
           {methods.data && methods.data.closingLines.length === 0 && (
             <Alert severity="info" sx={{ mb: 2 }}>
               {translate('Gider ve kasa ayarlarında kasa kapanış kalemi yok. Kalem tanımlayınca ödeme yöntemlerini kasa kapanışına bağlayabilirsiniz.')}{' '}
               <RouterLink to="/panel/finans/ayarlar">{translate('Gider ve kasa ayarları')}</RouterLink>
             </Alert>
           )}
-          {methods.isPending ? (
+          {methods.isPending || waiting ? (
             <Loading />
           ) : rows.length === 0 ? (
             <EmptyState title={view === 'archived' ? translate('Arşivde ödeme yöntemi yok') : translate('Açık ödeme yöntemi yok')} text={view === 'archived' ? undefined : translate('Satış ekranında ödeme alabilmek için en az bir yöntem ekleyin.')} />
@@ -219,7 +222,7 @@ export function PosPaymentMethodsPage() {
                   <Typography variant="body2" color="text.secondary">
                     {kindCell(m)}
                   </Typography>
-                  <MethodUseNote usage={usage} id={m.id} />
+                  <MethodUseNote usage={usage.data} id={m.id} />
                   <Typography variant="body2" sx={{ mt: 0.5 }} component="div">
                     {translate('Kasadaki karşılık:')}{' '}{counterpart(m)}
                   </Typography>
@@ -248,7 +251,7 @@ export function PosPaymentMethodsPage() {
                     {rows.map((m) => (
                       <TableRow key={m.id} {...(sortable ? sort.rowProps(m) : {})} sx={draggingSx}>
                         {sortable && <TableCell sx={{ width: 48, pr: 0 }}>{sort.handle(m)}</TableCell>}
-                        <TableCell sx={{ fontWeight: 600 }}>{m.name}<MethodUseNote usage={usage} id={m.id} /></TableCell>
+                        <TableCell sx={{ fontWeight: 600 }}>{m.name}<MethodUseNote usage={usage.data} id={m.id} /></TableCell>
                         <TableCell>{kindCell(m)}</TableCell>
                         <TableCell>{counterpart(m)}</TableCell>
                         <TableCell>

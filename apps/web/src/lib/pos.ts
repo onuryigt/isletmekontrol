@@ -591,6 +591,8 @@ export interface PosPaymentMethodsResponse {
 /** GET /pos/payment-methods/usage?businessId= : kasadan alınan ödemeler; `swap`: yeri değişirse iyi olacak iki yöntem. */
 export interface PosPaymentMethodUsage {
   days: number;
+  /** Arşivdeki yöntemlerle birlikte bütün kasa ödemeleri. */
+  total: number;
   uses: { id: string; count: number }[];
   swap: { reason: 'MAIN' | 'MENU'; from: string; to: string; fromCount: number; toCount: number } | null;
 }
