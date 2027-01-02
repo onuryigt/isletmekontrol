@@ -107,7 +107,7 @@ function NameDialog({ businessId, lists = [], list, onClose, onSaved }: { busine
     save.mutate(name.trim(), { onSuccess: (r) => { onClose(); onSaved?.(r.id); } });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pl-name">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pl-name">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-pl-name">{list ? t('Listenin adını değiştir') : t('Yeni fiyat listesi')}</DialogTitle>
         <DialogContent>
@@ -123,7 +123,7 @@ function NameDialog({ businessId, lists = [], list, onClose, onSaved }: { busine
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>{list ? t('Kaydet') : t('Oluştur')}</Button>
         </DialogActions>
       </form>
@@ -315,7 +315,7 @@ function CurrencyDialog({ list, onClose }: { list: PriceListDetail; onClose(): v
   const codes = [...new Set([...(list.currencies ?? []), ...(list.currency ? [list.currency] : [])])];
   const changes = currency !== (list.currency ?? '') && list.prices.length > 0;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pl-currency">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pl-currency">
       <DialogTitle id="pos-pl-currency">{t('Listenin para birimi')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -334,7 +334,7 @@ function CurrencyDialog({ list, onClose }: { list: PriceListDetail; onClose(): v
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate({ currency: currency || null, ...(currency ? { roundTo } : {}) }, { onSuccess: onClose })}>{t('Kaydet')}</Button>
       </DialogActions>
     </Dialog>
@@ -373,7 +373,7 @@ function FillDialog({ list, menu, onClose }: { list: PriceListDetail; menu: Menu
     }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pl-fill">
+    <Dialog open onClose={fill.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pl-fill">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-pl-fill">{t('Toplu doldur')}</DialogTitle>
         <DialogContent>
@@ -399,7 +399,7 @@ function FillDialog({ list, menu, onClose }: { list: PriceListDetail; menu: Menu
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={fill.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={fill.isPending}>{t('Uygula')}</Button>
         </DialogActions>
       </form>
@@ -422,7 +422,7 @@ function LinksDialog({ list, menu, onClose }: { list: PriceListDetail; menu: Men
   // Adı değişmiş türün eski bağı gönderilirse sunucu reddeder; değişmeyen tür listesi hiç gönderilmez.
   const typesChanged = !!list.orderTypes && (types.length !== list.orderTypes.length || types.some((x) => !list.orderTypes!.includes(x)));
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-pl-links">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="pos-pl-links">
       <DialogTitle id="pos-pl-links">{t('Nerede geçerli?')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 1 }}>{t('Bir yer tek listeye bağlanır; başka listedeyse bu listeye geçer. Sıra: sipariş türü, bölüm, kanal fiyatı, şube.')}</DialogContentText>
@@ -444,7 +444,7 @@ function LinksDialog({ list, menu, onClose }: { list: PriceListDetail; menu: Men
         <ErrorAlert error={save.error ?? settings.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || (typesChanged && (!settings.isSuccess || staleTypes.length > 0))} onClick={() => save.mutate({ branchIds, areaIds, ...(typesChanged ? { orderTypes: types } : {}) }, { onSuccess: onClose })}>{t('Kaydet')}</Button>
       </DialogActions>
     </Dialog>

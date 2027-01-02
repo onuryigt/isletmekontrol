@@ -106,7 +106,7 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="pos-scale-title">
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="pos-scale-title">
       <DialogTitle id="pos-scale-title">{t('Terazi dosyası')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>{t('Kilogramla satılan ürünlerin kodu, adı ve kg fiyatı. Dosyayı terazinin programına yükleyin; terazinin bastığı etiket kasada okutulunca aynı ürün bulunur.')}</DialogContentText>
@@ -184,7 +184,7 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
         </Box>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={busy}>{t('Kapat')}</Button>
         {list?.mailTo && (
           <Button startIcon={<MailOutlineIcon />} disabled={busy || !list.items.length} onClick={() => void send()}>
             {t('E-postama gönder')}

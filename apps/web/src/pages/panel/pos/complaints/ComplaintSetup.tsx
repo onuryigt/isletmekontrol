@@ -144,7 +144,7 @@ function TemplateDialog({ branchId, template, canBusiness, placeholders, close }
   const save = useSave();
   const [f, set] = useState({ name: template?.name ?? '', usage: template?.usage ?? 'ANY', category: template?.category ?? '', scope: template?.scope ?? 'BRANCH', body: template?.body ?? '' });
   const title = template ? translate('Şablonu düzenle') : translate('Yeni yanıt şablonu');
-  return <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="complaint-template">
+  return <Dialog open onClose={save.busy ? undefined : close} fullWidth maxWidth="sm" aria-labelledby="complaint-template">
     <DialogTitle id="complaint-template">{title}</DialogTitle>
     <DialogContent>
       <Stack spacing={2} sx={{ pt: 1 }}>
@@ -175,7 +175,7 @@ function TemplateDialog({ branchId, template, canBusiness, placeholders, close }
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={close}>{translate('Vazgeç')}</Button>
+      <Button onClick={close} disabled={save.busy}>{translate('Vazgeç')}</Button>
       <Button variant="contained" disabled={save.busy || !f.name.trim() || !f.body.trim()} onClick={async () => {
         const body = { name: f.name, usage: f.usage, category: f.category || null, scope: f.scope, body: f.body };
         const base = '/pos/complaints/' + branchId + '/templates';

@@ -20,7 +20,7 @@ export function NoteScopeDialog({ note, items, categories, onClose }: { note: No
   const save = useAccountMutation((api) => api.patch(`/pos/note-presets/${note.id}`, { categoryIds: cats.map((c) => c.id), itemIds: prods.map((p) => p.id) }), POS_NOTES_INVALIDATE);
   const all = !cats.length && !prods.length;
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="not-kapsam-baslik">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="not-kapsam-baslik">
       <DialogTitle id="not-kapsam-baslik">{t('"{not}" · Nerede görünsün?', { not: note.text })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -34,7 +34,7 @@ export function NoteScopeDialog({ note, items, categories, onClose }: { note: No
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>{t('Kaydet')}</Button>
       </DialogActions>
     </Dialog>

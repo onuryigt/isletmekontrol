@@ -753,7 +753,7 @@ export function ReasonDialog(props: { title: string; text: string; confirmLabel:
   const [reason, setReason] = useState('');
   const min = props.minLength ?? 3;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={props.busy ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -765,7 +765,7 @@ export function ReasonDialog(props: { title: string; text: string; confirmLabel:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color="error" disabled={props.busy || reason.trim().length < min} onClick={() => props.onConfirm(reason.trim())}>
           {props.confirmLabel}
         </Button>

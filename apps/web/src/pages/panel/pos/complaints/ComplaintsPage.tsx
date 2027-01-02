@@ -299,7 +299,7 @@ function NewComplaint({ branchId, close }: { branchId: string; close: (id?: stri
   const save = useSave();
   const [f, set] = useState({ source: 'PHONE', summary: '', category: 'UNCLASSIFIED', tableId: '', contact: '', consent: 'EXPLICIT_CONSENT' });
   const tables = floor.data?.areas.flatMap(a => a.tables) ?? [];
-  return <Dialog open onClose={() => close()} fullWidth maxWidth="sm" aria-labelledby="new-complaint">
+  return <Dialog open onClose={save.busy ? undefined : () => close()} fullWidth maxWidth="sm" aria-labelledby="new-complaint">
     <DialogTitle id="new-complaint">{translate('Şikâyet kaydet')}</DialogTitle>
     <DialogContent>
       <Stack spacing={2} sx={{ pt: 1 }}>
@@ -323,7 +323,7 @@ function NewComplaint({ branchId, close }: { branchId: string; close: (id?: stri
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={() => close()}>{translate('Vazgeç')}</Button>
+      <Button onClick={() => close()} disabled={save.busy}>{translate('Vazgeç')}</Button>
       <Button variant="contained" disabled={save.busy || !f.summary.trim()} onClick={async () => {
         const body = { source: f.source, summary: f.summary, category: f.category, ...(f.tableId ? { tableId: f.tableId } : {}), ...(f.contact.trim() ? { contact: f.contact, consent: f.consent } : {}) };
         const r = await save.run(a => a.post<{ id: string }>('/pos/complaints/' + branchId, body), translate('Şikâyet kaydedildi.'));

@@ -335,7 +335,7 @@ function FixedShiftDialog({
 
   const steady = useSteadyClose(true, onClose);
   return (
-    <Dialog open onClose={steady} maxWidth="sm" fullWidth aria-labelledby="sabit-mesai-baslik">
+    <Dialog open onClose={busy ? undefined : steady} maxWidth="sm" fullWidth aria-labelledby="sabit-mesai-baslik">
       <DialogTitle id="sabit-mesai-baslik">{row ? t('Sabit mesaiyi düzenle') : t('Sabit mesai ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -442,7 +442,7 @@ function FixedShiftDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={busy}>
           {t('Kaydet')}
         </Button>
@@ -457,7 +457,7 @@ function RemoveDialog({ row, onClose, onDone }: { row: FixedShift; onClose(): vo
   const hasWeeks = row.weeks.some((w) => w.status === 'CREATED');
   const steady = useSteadyClose(true, onClose);
   return (
-    <Dialog open onClose={steady} maxWidth="xs" fullWidth aria-labelledby="sabit-mesai-sil">
+    <Dialog open onClose={remove.isPending ? undefined : steady} maxWidth="xs" fullWidth aria-labelledby="sabit-mesai-sil">
       <DialogTitle id="sabit-mesai-sil">{t('Sabit mesaiyi sil')}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
@@ -469,7 +469,7 @@ function RemoveDialog({ row, onClose, onDone }: { row: FixedShift; onClose(): vo
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={remove.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           color="error"

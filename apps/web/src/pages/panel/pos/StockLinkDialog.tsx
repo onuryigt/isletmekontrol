@@ -31,7 +31,7 @@ export function StockLinkDialog({ businessId, item, onClose }: { businessId: str
     [...POS_MENU_INVALIDATE, ...STOCK2_INVALIDATE],
   );
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-stock-link-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-stock-link-title">
       <DialogTitle id="pos-stock-link-title">{t('Stoğa ekle')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
@@ -46,7 +46,7 @@ export function StockLinkDialog({ businessId, item, onClose }: { businessId: str
         <ErrorAlert error={lookup.error ?? save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!picked || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
           {t('Stoğa ekle')}
         </Button>

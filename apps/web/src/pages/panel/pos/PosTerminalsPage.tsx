@@ -303,7 +303,7 @@ function CreateDialog(props: {
   };
   const busy = create.isPending || here.isPending || attach.isPending || confirm.isPending;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
+    <Dialog open onClose={busy ? undefined : props.onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-create">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-term-create">{props.mode === 'here' ? translate('Bu cihazı terminal yap') : translate('Terminal ekle')}</DialogTitle>
         <DialogContent>
@@ -330,7 +330,7 @@ function CreateDialog(props: {
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={props.onClose} disabled={busy}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={busy || !name.trim() || (!!code && code.length !== 6) || (!!activation && activation.length !== 6)}>
             {props.mode === 'here' ? translate('Terminal yap ve satış ekranını aç') : code ? translate('Cihaz kodunu onayla') : activation ? translate('Cihazı eşle') : translate('Ekle ve kod al')}
           </Button>
@@ -351,7 +351,7 @@ function PairingDialog({ pairing, onClose, renew, busy, error }: {
   const left = countdownText(pairing.pairingExpiresAt, now);
   const expired = new Date(pairing.pairingExpiresAt).getTime() <= now;
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pair-title">
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pair-title">
       <DialogTitle id="pos-pair-title">{translate('Eşleme kodu')}</DialogTitle>
       <DialogContent>
         <Typography sx={{ overflowWrap: 'anywhere' }}>
@@ -370,7 +370,7 @@ function PairingDialog({ pairing, onClose, renew, busy, error }: {
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button variant="contained" onClick={onClose}>
+        <Button variant="contained" onClick={onClose} disabled={busy}>
           {translate('Tamam')}
         </Button>
       </DialogActions>
@@ -382,7 +382,7 @@ function RenameDialog({ terminal, onClose }: { terminal: PosTerminal; onClose():
   const [name, setName] = useState(terminal.name);
   const save = useAccountMutation((api, body: object) => api.patch(`/pos/terminals/${terminal.id}`, body), POS_TERMINALS_INVALIDATE);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-rename">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-term-rename">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -396,7 +396,7 @@ function RenameDialog({ terminal, onClose }: { terminal: PosTerminal; onClose():
           <TextField autoFocus fullWidth label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 60 } }} sx={{ mt: 1 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
             {translate('Kaydet')}
           </Button>
@@ -503,7 +503,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
     setLayer(next);
   }
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth scroll="paper" aria-labelledby="pos-term-settings">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth scroll="paper" aria-labelledby="pos-term-settings">
       <DialogTitle id="pos-term-settings" sx={{ overflowWrap: 'anywhere' }}>{translate('{terminal}: bu terminale özel ayarlar', { terminal: t.name })}</DialogTitle>
       <DialogContent dividers>
         <DialogContentText sx={{ mb: 2 }}>
@@ -517,7 +517,7 @@ function TerminalSettingsDialog({ terminal: t, settings, onClose }: { terminal: 
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap' }}>
         <Typography sx={{ flex: 1, fontSize: 13, color: 'text.secondary', px: 1 }}>{overrideCount(layer) ? translate('{overrideCount} ayar bu terminale özel', { overrideCount: overrideCount(layer) }) : translate('Özel ayar yok')}</Typography>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={unchanged || !!problem || !!tips.problem || save.isPending} onClick={() => save.mutate({ settings: overrideCount(layer) ? layer : null }, { onSuccess: onClose })}>
           {translate('Kaydet')}
         </Button>

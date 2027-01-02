@@ -107,7 +107,7 @@ export function ShiftAlternatives({ title, people, onPick }: { title: string; pe
  */
 export function ShiftWarningDialog(props: { issues: ShownIssue[] | null; busy?: boolean; error?: unknown; onConfirm(): void; onClose(): void }) {
   return (
-    <Dialog open={!!props.issues} onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open={!!props.issues} onClose={props.busy ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Bu vardiyada uyarı var')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />
@@ -117,7 +117,7 @@ export function ShiftWarningDialog(props: { issues: ShownIssue[] | null; busy?: 
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={props.onConfirm} disabled={props.busy}>
           {t('Yine de kaydet')}
         </Button>

@@ -230,7 +230,7 @@ function NetworkDialog({ initial, taken, busy, error, onClose, onSave }: {
   const long = byteLength(name) > 32;
   const problem = duplicate ? t('Bu ağ zaten ekli.') : long ? t('Ağ adı çok uzun.') : '';
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth>
       <Box component="form" onSubmit={(e) => {
         e.preventDefault();
         if (name && !problem && !busy) onSave({ ssid: name, password: password || null, label: label.trim() || null });

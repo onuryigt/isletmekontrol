@@ -72,7 +72,7 @@ export function CustomerTypesDialog({ businessId, onClose }: { businessId: strin
     if (name.trim() && !busy) add.mutate(name.trim(), { onSuccess: () => setName('') });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="customer-types-title">
+    <Dialog open onClose={(add.isPending || rename.isPending || remove.isPending || order.isPending) ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="customer-types-title">
       <DialogTitle id="customer-types-title">{t('Müşteri türleri')}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
@@ -144,7 +144,7 @@ export function CustomerTypesDialog({ businessId, onClose }: { businessId: strin
           )}
         </Stack>
       </DialogContent>
-      <DialogActions><Button sx={touch} onClick={onClose}>{t('Kapat')}</Button></DialogActions>
+      <DialogActions><Button sx={touch} onClick={onClose} disabled={add.isPending || rename.isPending || remove.isPending || order.isPending}>{t('Kapat')}</Button></DialogActions>
       <ConfirmDialog
         open={!!removing}
         title={t('Müşteri türü kaldırılsın mı?')}

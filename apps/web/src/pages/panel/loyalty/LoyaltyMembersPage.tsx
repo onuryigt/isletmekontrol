@@ -71,7 +71,7 @@ function EditMemberDialog({ member, onClose }: { member: MemberDetail; onClose()
       { onSuccess: onClose },
     );
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="member-edit-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="member-edit-title">
       <DialogTitle id="member-edit-title">{translate('Üyeyi düzenle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -83,7 +83,7 @@ function EditMemberDialog({ member, onClose }: { member: MemberDetail; onClose()
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending || !name.trim()}>
           {translate('Kaydet')}
         </Button>
@@ -185,7 +185,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, activity, onCl
   const canEdit = !!m?.program.canEdit;
   const [showSeries, setShowSeries] = useState(false);
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth aria-labelledby="member-title">
+    <Dialog open onClose={archive.isPending ? undefined : onClose} maxWidth="md" fullWidth aria-labelledby="member-title">
       <DialogTitle id="member-title">{m ? m.name : translate('Üye')}</DialogTitle>
       <DialogContent>
         {q.isPending && <Loading />}
@@ -307,7 +307,7 @@ function MemberDialog({ id, branch, branches, smsEnabled, series, activity, onCl
             <Button onClick={() => setDialog('edit')}>{translate('Düzenle')}</Button>
           </>
         )}
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={archive.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
       {m && dialog === 'edit' && <EditMemberDialog member={m} onClose={() => setDialog(null)} />}
       {m && dialog === 'adjust' && <AdjustDialog member={m} branches={branches} initialBranchId={branch?.id} onClose={() => setDialog(null)} />}

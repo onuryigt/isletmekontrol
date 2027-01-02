@@ -710,7 +710,7 @@ function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTa
   };
   return (
     <>
-      <Dialog open onClose={close} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+      <Dialog open onClose={run.isPending ? undefined : close} maxWidth="xs" fullWidth aria-labelledby={titleId}>
         <form onSubmit={submit} noValidate>
           <DialogTitle id={titleId}>{translate(copy.title)}</DialogTitle>
           <DialogContent>
@@ -739,7 +739,7 @@ function ReasonDialog({ target, onClose, onVersionConflict }: { target: ReasonTa
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={run.isPending}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" color={target.kind === 'reopen' ? 'primary' : 'error'} disabled={run.isPending}>
               {translate(copy.action)}
             </Button>

@@ -200,7 +200,7 @@ function RecountDialog({ line, busy, error, onSave, onClose }: { line: CountLine
   const [text, setText] = useState('');
   const qty = parseQty(text);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="ikinci-sayim-baslik">
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="ikinci-sayim-baslik">
       <DialogTitle id="ikinci-sayim-baslik">{translate('İkinci sayım:')}{' '}{line.productName}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
@@ -211,7 +211,7 @@ function RecountDialog({ line, busy, error, onSave, onClose }: { line: CountLine
         <ErrorAlert error={error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={busy || qty === null || qty < 0} onClick={() => qty !== null && onSave(qty)}>
           {translate('Kaydet')}
         </Button>

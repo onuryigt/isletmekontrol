@@ -586,7 +586,7 @@ function SaveDialog({
   };
   const taken = barcodeTaken(save.error);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-bulk-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="pos-bulk-title">
       <DialogTitle id="pos-bulk-title">{translate('Değişiklikleri kaydet')}</DialogTitle>
       <DialogContent>
         <DialogContentText component="div" sx={{ mb: 2 }}>
@@ -621,7 +621,7 @@ function SaveDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>

@@ -557,7 +557,7 @@ function VersionsDialog({ recipeId, businessId, onClose }: { recipeId: string; b
   const decide = useDecide();
   const pending = d?.items.find((v) => v.status === 'PENDING');
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={decide.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{d ? t('{name}: sürümler', { name: d.recipe.name }) : t('Reçete sürümleri')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -599,7 +599,7 @@ function VersionsDialog({ recipeId, businessId, onClose }: { recipeId: string; b
             </Button>
           )}
           <Box sx={{ flex: 1 }} />
-          <Button onClick={onClose}>{t('Kapat')}</Button>
+          <Button onClick={onClose} disabled={decide.isPending}>{t('Kapat')}</Button>
         </DialogActions>
       )}
       {rejecting && (
@@ -816,7 +816,7 @@ function ApproveNoteDialog(props: { title: string; text: string; busy: boolean; 
   const [note, setNote] = useState('');
   const ok = note.trim().length >= 3;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={props.busy ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -840,7 +840,7 @@ function ApproveNoteDialog(props: { title: string; text: string; busy: boolean; 
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={props.busy || !ok} onClick={() => props.onConfirm(note.trim())}>
           {t('Onayla')}
         </Button>

@@ -118,7 +118,7 @@ function NameDialog(props: { title: string; initial: string; label: string; extr
   const [name, setName] = useState(props.initial);
   const [extra, setExtra] = useState(props.extra?.initial ?? '');
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={props.busy ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -128,7 +128,7 @@ function NameDialog(props: { title: string; initial: string; label: string; extr
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!name.trim() || props.busy} onClick={() => props.onSave(name.trim(), extra)}>
           {translate('Kaydet')}
         </Button>

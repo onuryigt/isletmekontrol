@@ -46,7 +46,7 @@ export function ShiftListSendDialog({ range, branchId, onClose }: { range: { fro
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="shift-list-send-title">
+    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="shift-list-send-title">
       <DialogTitle id="shift-list-send-title">{t('Vardiya listesini personele gönder')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -65,7 +65,7 @@ export function ShiftListSendDialog({ range, branchId, onClose }: { range: { fro
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? t('Kapat') : t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{result ? t('Kapat') : t('Vazgeç')}</Button>
         {!result && (
           <Button variant="contained" startIcon={<SendIcon />} onClick={send} disabled={busy}>
             {busy ? t('Gönderiliyor…') : t('Gönder')}

@@ -23,7 +23,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { ConfirmDialog, EmptyState, ErrorAlert, Loading, PageHeader } from '../../../components/common';
 import { StatTile, StatusBadge } from '../../../components/ui';
@@ -33,11 +33,15 @@ import { useAccountMutation } from '../../../lib/queries';
 import { DayField, FilterBar, filterOf, FinanceBranchSelect, MoneyField, type ScopeBranch, todayKey, useFinanceScope, useRange } from './common';
 import { t } from '../../../i18n';
 
-function DayForm({ day, onClose }: { day: ManualRevenueDay; onClose(): void }) {
+function DayForm({ day, onClose, onSaving }: { day: ManualRevenueDay; onClose(): void; onSaving(on: boolean): void }) {
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(day.lines.map((l) => [l.lineId, l.amount ? tlInput(l.amount) : ''])));
   const [note, setNote] = useState(day.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const save = useAccountMutation((api, body: Record<string, unknown>) => api.put('/finance/manual-revenue', body), FINANCE_INVALIDATE);
+  useEffect(() => {
+    onSaving(save.isPending);
+    return () => onSaving(false);
+  }, [onSaving, save.isPending]);
   const parsed = day.lines.map((l) => ({ line: l, text: (amounts[l.lineId] ?? '').trim(), amount: kurusOf(amounts[l.lineId] ?? '') }));
   const total = parsed.reduce((a, p) => a + (p.amount ?? 0), 0);
   const submit = () => {
@@ -73,7 +77,7 @@ function DayForm({ day, onClose }: { day: ManualRevenueDay; onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         {day.canManage && (
           <Button variant="contained" onClick={submit} disabled={save.isPending}>
             {t('Kaydet')}
@@ -88,19 +92,20 @@ function RevenueDialog({ branches, initial, onClose }: { branches: ScopeBranch[]
   const [branchId, setBranchId] = useState(initial.branchId);
   const [date, setDate] = useState(initial.day);
   const day = useManualRevenueDay(branchId, date);
+  const [saving, setSaving] = useState(false);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={saving ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Günlük ciro gir')}</DialogTitle>
       <DialogContent sx={{ pb: 0 }}>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <FinanceBranchSelect branches={branches} value={branchId} onChange={setBranchId} required fullWidth />
-          <DayField label={t('İş günü')} value={date} onChange={setDate} max={todayKey()} required fullWidth />
+          <FinanceBranchSelect branches={branches} value={branchId} onChange={setBranchId} disabled={saving} required fullWidth />
+          <DayField label={t('İş günü')} value={date} onChange={setDate} max={todayKey()} disabled={saving} required fullWidth />
           {day.isPending && !!branchId && !!date && <Loading rows={2} />}
           <ErrorAlert error={day.error} />
         </Stack>
       </DialogContent>
       {day.data ? (
-        <DayForm key={`${day.data.branchId}|${day.data.businessDate}|${day.data.total}`} day={day.data} onClose={onClose} />
+        <DayForm key={`${day.data.branchId}|${day.data.businessDate}|${day.data.total}`} day={day.data} onClose={onClose} onSaving={setSaving} />
       ) : (
         <DialogActions>
           <Button onClick={onClose}>{t('Vazgeç')}</Button>

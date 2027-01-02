@@ -334,7 +334,7 @@ function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: 
   const r = reopen && reopen.for === target?.id ? reopen : { for: target?.id ?? '', choice: (existing?.startsWith('bugün') ? 'today' : existing ? 'tomorrow' : 'none') as ReopenChoice, time: existing?.match(/\d\d:\d\d/)?.[0] ?? '06:00' };
   const reopenError = r.choice !== 'none' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? translate('Saati SS:DD biçiminde girin.') : null;
   return (
-    <Dialog open={!!target} onClose={onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
+    <Dialog open={!!target} onClose={busy ? undefined : onClose} aria-labelledby={titleId} maxWidth="xs" fullWidth>
       <DialogTitle id={titleId}>{editing ? translate('Kapatma sebebi') : translate('Satışa kapat')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={error} />
@@ -394,7 +394,7 @@ function ReasonDialog({ target, busy, error, zone, onClose, onSave }: { target: 
         </FormControl>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={editing ? 'primary' : 'error'} disabled={busy || !!parsed.error || !!reopenError} onClick={() => onSave(value || null, isItem ? parsed.value : undefined, reopenBody(r.choice, r.time, !!existing))}>
           {editing ? translate('Kaydet') : isItem && parsed.value !== null ? translate('Sayaç koy') : translate('Satışa kapat')}
         </Button>

@@ -346,7 +346,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
   };
   const chosen = roles.filter((r) => roleIds.includes(r.id));
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-discount-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="pos-discount-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-discount-title">{discount ? translate('İndirim türünü düzenle') : translate('İndirim türü ekle')}</DialogTitle>
         <DialogContent>
@@ -449,7 +449,7 @@ function DiscountDialog({ data, discount, onClose }: { data: OpsAdmin; discount:
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {discount ? translate('Kaydet') : translate('Ekle')}
           </Button>
@@ -692,7 +692,7 @@ function RenameDialog({ reason, taken, onClose }: { reason: OpsReason; taken: st
     save.mutate({ name: name.trim() }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-reason-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-reason-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-reason-title">{translate('Sebebi yeniden adlandır')}</DialogTitle>
         <DialogContent>
@@ -701,7 +701,7 @@ function RenameDialog({ reason, taken, onClose }: { reason: OpsReason; taken: st
           <ErrorAlert error={save.error} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={!!problem || save.isPending}>
             {translate('Kaydet')}
           </Button>

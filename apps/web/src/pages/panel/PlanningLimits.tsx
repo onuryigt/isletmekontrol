@@ -199,7 +199,7 @@ function LimitsDialog({ open, title, initial, stations, busy, error, onClose, on
     else onSave(r.body!);
   };
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={error} />
@@ -207,7 +207,7 @@ function LimitsDialog({ open, title, initial, stations, busy, error, onClose, on
         <LimitsForm value={form} onChange={setForm} stations={stations} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{translate('Vazgeç')}</Button>
         <Button onClick={() => onSave({ workDays: [], stationIds: [] })} disabled={busy}>
           {translate('Sınırları kaldır')}
         </Button>
