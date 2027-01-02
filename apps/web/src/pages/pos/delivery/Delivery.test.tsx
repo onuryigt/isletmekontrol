@@ -304,6 +304,52 @@ it('kurulu kanal yoksa bağlantı kalabalığı olmadan yeni telefon siparişi a
   expect(screen.getByText('Şu anda sipariş yok')).toBeVisible();
 });
 
+const nameTaken = () => new ApiError(409, 'Bu telefon başka adla kayıtlı.', 'CUSTOMER_NAME_DIFFERENT', { conflicts: [{ row: 1, customerId: 'c1', name: 'Ayşe Örnek' }] });
+/** Yeni müşteri formunu doldurup kaydeder. */
+async function newCustomer(address = '') {
+  fireEvent.click(screen.getByText('Yeni müşteri'));
+  fireEvent.change(screen.getByLabelText('Ad'), { target: { value: 'Fatma' } });
+  fireEvent.change(screen.getByLabelText('Telefon'), { target: { value: '05551112233' } });
+  if (address) fireEvent.change(screen.getByLabelText('Adres'), { target: { value: address } });
+  fireEvent.click(screen.getByText('Kaydet'));
+}
+
+it.each([['Kayıtlı adı koru: Ayşe Örnek', 'KEEP'], ['Adı değiştir: Fatma', 'UPDATE']])('telefon başka adla kayıtlıysa hangi adın kalacağı sorulur: %s', async (button, choice) => {
+  const post = vi.fn(async (path: string, body: { onNameConflict?: string }) => {
+    if (path === '/customer' && !body.onNameConflict) throw nameTaken();
+    return [];
+  });
+  render(<AddressBook api={{ get: vi.fn(), post } as never} />);
+  await newCustomer();
+  expect(await screen.findByText('Bu telefon "Ayşe Örnek" adına kayıtlı. Hangi ad kalsın?')).toBeVisible();
+  expect(screen.queryByText('Bu telefon başka adla kayıtlı.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/customer', expect.objectContaining({ name: 'Fatma', phone: '05551112233', onNameConflict: choice })));
+  expect(await screen.findByText('Adres defteri güncellendi.')).toBeVisible();
+});
+
+it('ad ya da telefon düzeltilince ad sorusu kalkar', async () => {
+  const post = vi.fn(async (path: string) => { if (path === '/customer') throw nameTaken(); return []; });
+  render(<AddressBook api={{ get: vi.fn(), post } as never} />);
+  await newCustomer();
+  await screen.findByText(/Hangi ad kalsın/);
+  fireEvent.change(screen.getByLabelText('Telefon'), { target: { value: '05551112234' } });
+  expect(screen.queryByText(/Hangi ad kalsın/)).toBeNull();
+});
+
+it('sipariş alırken kaydedilen adres seçili gelir; adressiz kayıtta seçim kasiyerindir', async () => {
+  const saved = { id: 'c1', name: 'Fatma', kind: 'Bireysel', phone: '905551112233', addresses: [{ id: 'eski', address: 'Eski Sok. 1' }, { id: 'yeni', address: 'Gül Sok. 5' }] };
+  const post = vi.fn(async (path: string, body: { query?: string }) => (path === '/customers' && body.query === '05551112233' ? [saved] : []));
+  const pick = vi.fn();
+  render(<AddressBook api={{ get: vi.fn(), post } as never} onPick={pick} />);
+  await newCustomer(' Gül Sok. 5 ');
+  await waitFor(() => expect(pick).toHaveBeenCalledWith(saved, saved.addresses[1]));
+  pick.mockClear();
+  await newCustomer();
+  expect(await screen.findByText('Gel-al seç')).toBeVisible();
+  expect(pick).not.toHaveBeenCalled();
+});
+
 it('kısa müşteri aramasını Enter ile bitirir, telefon alanları sayısal girişe uygundur', async () => {
   const post = vi.fn().mockResolvedValue([]);
   render(<AddressBook api={{ get: vi.fn(), post }} />);

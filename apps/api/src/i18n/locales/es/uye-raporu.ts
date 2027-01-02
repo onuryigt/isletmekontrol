@@ -22,5 +22,7 @@ const sozluk: Record<string, string> = {
   "Net harcama (TL)": "Gasto neto (TL)",
   "Ürün indirimi (TL)": "Descuento de producto (TL)",
   "Üyeler arası puan": "Puntos entre socios",
+  "Bu fişten puan alınamıyor. Fiş iki günden eski, iade edilmiş, puanı alınmış ya da puan kazandırmayan ürünlerden oluşuyor olabilir.": "No se pueden obtener puntos con este recibo. Puede tener más de dos días, estar reembolsado, ya usado o tener solo productos que no dan puntos.",
+  "Bugün bir fişin puanını aldınız. Bir sonraki fiş için yarın yeniden deneyin.": "Ya ha usado un recibo hoy. Vuelva a intentarlo mañana con el siguiente.",
 };
 export default sozluk;

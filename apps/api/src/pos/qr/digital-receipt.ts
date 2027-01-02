@@ -3,6 +3,8 @@ import type { PrismaService, Tx } from '../../db/prisma.service';
 import { branchModuleEnabled } from '../../modules/branch-policy';
 import { PosReceiptsService } from '../printing/receipts.service';
 import { allocate } from '../money';
+import { joinToken } from '../loyalty-join.controller';
+import { claimable, claimOpen } from '../../mobile-app/receipt-claim';
 import { readReceiptToken, unavailable } from './receipt-tracking';
 
 const receipts = new PosReceiptsService();
@@ -14,7 +16,7 @@ export function digitalReceipt(db: PrismaService, token: unknown) {
     if (!(await branchModuleEnabled(tx, accountId, branchId, 'POS'))) throw unavailable();
     const t = await tx.posTicket.findFirst({
       where: { id: ticketId, accountId, branchId, status: { in: ['OPEN', 'PAID'] }, branch: { archivedAt: null, business: { archivedAt: null } } },
-      select: { status: true, businessId: true, refundedTotal: true },
+      select: { status: true, businessId: true, refundedTotal: true, total: true, channel: true, customerRef: true, customerErasedAt: true, closedAt: true, payments: { select: { kind: true, status: true } } },
     });
     if (!t) throw unavailable();
     const d = await receipts.billData(tx, { accountId, businessId: t.businessId, branchId }, ticketId, t.status === 'PAID' ? 'RECEIPT' : 'BILL');
@@ -30,6 +32,8 @@ export function digitalReceipt(db: PrismaService, token: unknown) {
       payments: d.payments.map((p) => ({ name: p.name, amount: p.amount, tip: p.tip ?? 0 })),
       paidTotal: d.paidTotal, refundedTotal: t.refundedTotal,
       footer: d.footer ?? null,
+      /** Puanı daha alınmamış fiş: müşteri uygulamasının belirteci (`/uye#<belirteç>`). Alınamıyorsa null. */
+      claim: claimable(t) && (await claimOpen(tx, t.businessId, branchId, t)) ? { appToken: joinToken(accountId, t.businessId) } : null,
       /** Bilgi amaçlıdır; mali belge değildir. */
       fiscal: false,
     };

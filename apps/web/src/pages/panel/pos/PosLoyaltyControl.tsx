@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, LinearProgress, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -18,6 +18,8 @@ export interface Insights {
   programActive: boolean;
   verifyEmail: boolean;
   adjustApprovalLimit: number | null;
+  /** Eski sunucuda yok. */
+  receiptClaim?: boolean;
   openFlags: number;
 }
 interface Flag {
@@ -78,6 +80,7 @@ export function PosLoyaltyControl({ businessId }: { businessId: string }) {
     <AdjustRequests businessId={businessId} type={d.programType} />
     <Flags businessId={businessId} />
     <Controls key={JSON.stringify([businessId, d.programType])} businessId={businessId} data={d} />
+    {d.receiptClaim !== undefined && d.programType && d.programType !== 'DISCOUNT' && <ReceiptClaimSetting businessId={businessId} on={d.receiptClaim} />}
   </Stack>;
 }
 
@@ -197,6 +200,20 @@ function ReviewDialog({ businessId, flag, close }: { businessId: string; flag: F
     </DialogContent>
     <DialogActions><Button onClick={close}>{translate('Kapat')}</Button></DialogActions>
   </Dialog>;
+}
+
+/** Kartını göstermeyi unutan müşteri kasaya dönmeden puanını alır. Fişi bulan da açabildiği için kapalı gelir. */
+function ReceiptClaimSetting({ businessId, on }: { businessId: string; on: boolean }) {
+  const save = useAccountMutation((api, receiptClaim: boolean) => api.put('/pos-admin/loyalty/control/receipt-claim', { businessId, receiptClaim }), CONTROL_KEYS);
+  return <SectionCard title={translate('Fişten puan')}>
+    <Stack spacing={1}>
+      <FormControlLabel disabled={save.isPending} label={translate('Müşteri puanını fişinden alabilsin')}
+        control={<Switch checked={save.isPending ? save.variables : on} onChange={(_, v) => save.mutate(v)} slotProps={{ input: { role: 'switch' } }} />} />
+      <Typography variant="body2" color="text.secondary">{translate('Kartını göstermeyi unutan müşteri, fişindeki karekodu açıp puanını kendisi alır. Fiş şablonunda “Karekodla 30 gün dijital fiş” açık olmalıdır.')}</Typography>
+      <Typography variant="body2" color="text.secondary">{translate('Hesap kapandıktan sonra 48 saat içinde, her fiş bir kez ve her üye günde bir fiş alabilir. Müşterisi belli olan ya da iade edilen fiş puan vermez.')}</Typography>
+      <ErrorAlert error={save.error} />
+    </Stack>
+  </SectionCard>;
 }
 
 function Controls({ businessId, data }: { businessId: string; data: Insights }) {

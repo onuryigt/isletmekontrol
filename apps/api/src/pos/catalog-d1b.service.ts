@@ -29,6 +29,7 @@ import { detectImage } from '../workforce/task-photo-storage';
 import { lockLists } from './price-lists/foreign-list';
 import { CUSTOM_KEY_LIKE } from './custom-item';
 import { type CustomDay, customSuggestions } from './custom-suggestions';
+import { applicable, type PriceDay, priceDays, steadyCandidates, steadyPrices } from './steady-prices';
 import { imageKeyFor, imageUrlOf, MAX_ITEM_IMAGE_BYTES, removeImage, saveImage } from './catalog-extras';
 import type { ImageUpload } from './catalog-tools.service';
 import { CopyCategoryDto } from './d1b.dto';
@@ -359,6 +360,29 @@ export class PosCatalogD1bService {
     const visible = all.filter((b) => access.coversBranch(PERM, b));
     if (!access.coversBusiness(PERM, businessId) && !visible.length) throw new ForbiddenException('Bu işletmenin satış kataloğunu görme yetkiniz yok.');
     return visible;
+  }
+
+  /** Fiyatı satışta sorulan ama son 60 günde hep aynı yazılan ürünler: tek onayla fiyatı sabitlenir. */
+  steadyPrices(access: Access, businessId: string, days = 60, now = new Date()) {
+    return this.db.run(access, async (tx) => {
+      this.assertBusiness(access, businessId);
+      const { scope, day } = await this.readable(tx, access, businessId, now, days);
+      const items = await steadyCandidates(tx, businessId);
+      if (!items.length) return { days, items: [] };
+      const rows = await tx.$queryRaw<(Omit<PriceDay, 'day'> & { day: Date })[]>(priceDays(day, scope, items.map((i) => i.productKey)));
+      const found = steadyPrices(rows.map((r) => ({ ...r, day: r.day.toISOString().slice(0, 10) })), items);
+      return { days, items: await applicable(tx, businessId, found, items) };
+    }, { timeoutMs: 20_000 });
+  }
+
+  /** Fiyat sorulmaya devam etsin: bu fiyat bir daha önerilmez; `null` geri alır. Ürünün kendisi değişmez. */
+  keepPrice(access: Access, businessId: string, itemId: string, price: number | null) {
+    return this.db.run(access, async (tx) => {
+      this.assertBusiness(access, businessId);
+      const n = await tx.$executeRaw`UPDATE pos_menu_items SET kept_price = ${price}::int WHERE id = ${itemId}::uuid AND business_id = ${businessId}::uuid AND account_id = ${access.accountId}::uuid AND open_price AND archived_at IS NULL`;
+      if (!n) throw new NotFoundException('Ürün bulunamadı.');
+      return { ok: true };
+    });
   }
 
   /** Kasada adı elle yazılıp sık satılan ürünler (son 60 gün): menüye eklenmeli ya da menüden seçilmeli. */

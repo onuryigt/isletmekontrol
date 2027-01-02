@@ -105,6 +105,9 @@ export interface MenuSales {
 /** Kasada adı elle yazılıp sık satılan ürün. `itemId`: menüde bu adla ürün var. */
 export interface CustomSale { name: string; sales: number; days: number; lastDay: string; /** Her seferinde değişiyorsa boş. */ price: number | null; minPrice: number; maxPrice: number; taxRateBp: number | null; itemId: string | null }
 
+/** Fiyatı satışta sorulan ama hep aynı yazılan ürün. `others`: başka fiyattan satılan. */
+export interface SteadyPrice { itemId: string; name: string; price: number; sales: number; days: number; others: number }
+
 /** Kasada okutulup hiçbir üründe bulunamayan barkod. */
 export interface UnknownBarcode { barcode: string; scans: number; lastAt: string; branches: string[]; stockName: string | null; /** Stok kartıyla aynı adlı menü ürünü. */ item: { id: string; name: string } | null }
 
@@ -180,6 +183,8 @@ export const useItemSales = (itemId: string | undefined, days = 30) => useD1bQue
 export const useMenuSales = (businessId: string | undefined, enabled = true, days = 30) => useD1bQuery<MenuSales>('pos-menu-sales', `/pos/menu/sales${financeQs({ businessId, days })}`, enabled && !!businessId);
 export const useCustomSales = (businessId: string | undefined, enabled = true) =>
   useD1bQuery<{ days: number; items: CustomSale[] }>('pos-menu-custom-sales', `/pos/menu/custom-sales${financeQs({ businessId })}`, enabled && !!businessId);
+export const useSteadyPrices = (businessId: string | undefined, enabled = true) =>
+  useD1bQuery<{ days: number; items: SteadyPrice[] }>('pos-steady-prices', `/pos/menu/steady-prices${financeQs({ businessId })}`, enabled && !!businessId);
 export const useUnknownBarcodes = (businessId: string | undefined, enabled = true) =>
   useD1bQuery<{ days: number; items: UnknownBarcode[] }>('pos-unknown-barcodes', `/pos/menu/unknown-barcodes${financeQs({ businessId })}`, enabled && !!businessId);
 export const useLastPriceBatch = (businessId: string | undefined, enabled = true) =>

@@ -62,7 +62,7 @@ function statusOf(r: { status: string }, ticket: LiveTicket | undefined): Status
 }
 const removed = (t: Row['tables'][number]['table']) => !!(t.archivedAt || t.area.archivedAt);
 /** Oturan misafirin süresi oturduğu andan sayılır. */
-const durationOf = (r: Row) => minutesBetween(r.seatedAt ?? r.startsAt, r.endsAt);
+export const durationOf = (r: Pick<Row, 'seatedAt' | 'startsAt' | 'endsAt'>) => minutesBetween(r.seatedAt ?? r.startsAt, r.endsAt);
 
 @Injectable()
 export class ReservationsService {
@@ -130,8 +130,8 @@ export class ReservationsService {
         /** Misafire verilecek yorum bağlantısı; ziyaret yoksa, yorum yazıldıysa ya da süresi geçtiyse boş. */
         reviewUrl: (status === 'SEATED' || status === 'COMPLETED') && canReview(r, now) ? requestUrl(s.accountId, r.id) : null,
         queued: waited(r),
-        /** İnternetten isteyenin ve bekleme listesindeki misafirin kendi sayfası (durum, sıra, iptal). Telefonla alınan kayıtta ziyaretten önce açılmadığı için boş. */
-        guestUrl: (r.online || waited(r)) && !veiled ? requestUrl(s.accountId, r.id) : null,
+        /** Misafirin kendi sayfası (durum, sıra, saat değişikliği, iptal, ön seçim); telefonla alınan kayıtta personel gönderir. */
+        guestUrl: !veiled ? requestUrl(s.accountId, r.id) : null,
         ticket: ticket ? { id: ticket.id, number: ticket.number, status: ticket.status } : null,
         guest: r.customerId ? guests.get(r.customerId)! : null,
         seatedAt: r.seatedAt, createdAt: r.createdAt, createdByName: r.createdByName, updatedByName: veiled ? null : r.updatedByName,

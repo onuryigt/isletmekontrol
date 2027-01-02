@@ -32,6 +32,7 @@ import { requestHeld, resultUnknown, wasRepeat, withRequestId } from '../../lib/
 import { useSession } from '../../lib/session';
 import { ArticlesCard, CouponsCard, type Guide, GuidesCard, Intro, type IntroItem, SuggestionBox } from './MemberAppMore';
 import { BadgesCard, CatalogSection, ContactConsentCard, OrderSection, PackagesCard, ProfileCard, RateBox, SuggestionsCard, useExtras } from './MemberAppExtras';
+import { ReceiptClaim, useClaimedReceipt } from './MemberReceiptClaim';
 import { BranchesSection, CardLocation, useNearby } from './MemberAppLocation';
 
 interface Content { id: string; title: string; body: string | null; imageUrl: string | null; coverUrl?: string | null; frames: { imageUrl: string; caption?: string | null }[]; linkUrl: string | null; updatedAt: string }
@@ -118,6 +119,7 @@ function MemberApp({ token }: { token: string }) {
   const init = { account: false, headers: { 'x-app-token': token } };
   const home = useQuery({ queryKey: ['uye-home', token], retry: false, queryFn: () => api.get<Home>('/mobile-app/home', init) });
   // Tanıtım telefonda bir kez görünür: üye olan ya da daha önce geçen kişi doğrudan girişe gelir.
+  const { receipt, settle, signedOut } = useClaimedReceipt();
   const [introDone, setIntroDone] = useState(() => !!session || !!read(introKey(token)));
   if (home.isPending) return <Loading />;
   if (!home.data) return <Container maxWidth="sm" sx={{ py: 4 }}><ErrorAlert error={home.error} /></Container>;
@@ -126,10 +128,11 @@ function MemberApp({ token }: { token: string }) {
     <Container maxWidth="sm" sx={{ py: 2, pb: 10 }}>
       <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>{home.data.business}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{home.data.program.cardTitle || home.data.program.name}</Typography>
+      {receipt && <Box sx={{ mb: 2 }}>{session ? <ReceiptClaim key={receipt} session={session} receipt={receipt} type={home.data.program.type} onSettled={settle} /> : <Alert severity="info">{home.data.smsLogin ? t('Fişinizin puanı için üye olun ya da giriş yapın.') : t('Fişinizin puanı için üye olun.')}</Alert>}</Box>}
       <Stories token={token} items={home.data.stories} />
       <Slider items={home.data.sliders} />
       <Popup token={token} item={home.data.popup} />
-      {session ? <Signed token={token} session={session} home={home.data} onExpired={() => setSession(null)} /> : <SignIn token={token} home={home.data} onSession={setSession} />}
+      {session ? <Signed token={token} session={session} home={home.data} onExpired={() => { signedOut(); setSession(null); }} /> : <SignIn token={token} home={home.data} onSession={setSession} />}
     </Container>
   );
 }
@@ -406,7 +409,7 @@ function Signed({ token, session, home, onExpired }: { token: string; session: s
           {home.features?.suggestions && <SuggestionBox token={token} session={session} />}
         </Stack>
       )}
-      <BottomNavigation showLabels value={tab} onChange={(_, v: number) => setTab(v)} sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, borderTop: 1, borderColor: 'divider', height: 'auto', minHeight: 56, '& .MuiBottomNavigationAction-root': { minWidth: 0, px: 0.5, py: 1 }, '& .MuiBottomNavigationAction-label': { overflowWrap: 'anywhere' } }}>
+      <BottomNavigation showLabels value={tab} onChange={(_, v: number) => setTab(v)} sx={{ position: 'fixed', zIndex: 'appBar', bottom: 0, left: 0, right: 0, borderTop: 1, borderColor: 'divider', height: 'auto', minHeight: 56, '& .MuiBottomNavigationAction-root': { minWidth: 0, px: 0.5, py: 1 }, '& .MuiBottomNavigationAction-label': { overflowWrap: 'anywhere' } }}>
         <BottomNavigationAction label={t('Kartım')} icon={<LoyaltyIcon />} />
         <BottomNavigationAction label={t('Hediye')} icon={<CardGiftcardIcon />} />
         <BottomNavigationAction label={t('Sipariş')} icon={<RestaurantMenuIcon />} />

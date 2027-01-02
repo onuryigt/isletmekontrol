@@ -95,6 +95,7 @@ const DEFAULT_RULES: Omit<LoyaltyProgram, 'id' | 'accountId' | 'businessId' | 'c
   codeFormat: 'QR',
   cardTitle: null,
   adjustApprovalLimit: null,
+  receiptClaim: false,
   birthdayEnabled: false,
   birthdayBonus: 0,
   birthdayGiftProductId: null,
@@ -154,8 +155,13 @@ export async function applyTx(
 }
 
 /** İşlemi geri alır (satış iptali): kayıt durur, bakiyeden düşer. */
-export async function reverseTx(tx: Tx, t: { id: string; memberId: string; accountId: string; programBranchId: string | null; kind: string; points: number }) {
+export async function reverseTx(tx: Tx, t: { id: string; memberId: string; accountId: string; programBranchId: string | null; kind: string; points: number; createdAt: Date }) {
   await tx.loyaltyTransaction.update({ where: { id: t.id }, data: { reversedAt: new Date() } });
+  // Son ziyaret bu satıştan geldiyse bir önceki alışverişe döner; yoksa hiç gelmemiş üye yeni gelmiş görünür.
+  if (t.kind === 'EARN' && (await tx.loyaltyMember.count({ where: { id: t.memberId, lastVisitAt: t.createdAt } }))) {
+    const prior = await tx.loyaltyTransaction.findFirst({ where: { memberId: t.memberId, kind: 'EARN', reversedAt: null }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    await tx.loyaltyMember.update({ where: { id: t.memberId }, data: { lastVisitAt: prior?.createdAt ?? null } });
+  }
   await bump(tx, t, { balance: -t.points, ...(t.kind === 'EARN' ? { earnedTotal: -t.points, visitCount: -1 } : {}) });
 }
 

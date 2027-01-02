@@ -7994,6 +7994,8 @@ model LoyaltyProgram {
   /// Karta ilk bakiye yüklemesinde verilen hediye ve en az yükleme (kuruş). Boş: hediye yok.
   firstLoadGiftProductId String?       @map("first_load_gift_product_id") @db.Uuid
   firstLoadMinAmount    Int            @default(0) @map("first_load_min_amount")
+  /// Kartını göstermeyen müşteri puanını dijital fişinden sonradan alabilir.
+  receiptClaim          Boolean        @default(false) @map("receipt_claim")
   updatedById       String?            @map("updated_by_id") @db.Uuid
   updatedByName     String?            @map("updated_by_name")
   createdAt         DateTime           @default(now()) @map("created_at")
@@ -8698,6 +8700,8 @@ model PosMenuItem {
   // ---- POS-4 ----
   /// Açık fiyatlı ürün (Kardo "dinamik fiyat"): satışta fiyat sorulur; katalog fiyatı önerilen fiyattır.
   openPrice           Boolean   @default(false) @map("open_price")
+  /// "Sorulmaya devam etsin" denen sabit fiyat önerisi: aynı fiyat bir daha önerilmez.
+  keptPrice           Int?      @map("kept_price")
   // ---- POS-5: personel puanı (Kardo "Personel Ürün Puanları") ----
   /// Personel bu ürünü puanla alabilir mi; kaç puanla ücretsiz.
   staffAllowed        Boolean   @default(false) @map("staff_allowed")

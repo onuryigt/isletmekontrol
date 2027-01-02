@@ -224,6 +224,8 @@ export class PosCatalogService {
         /** Varsa toplu düzenleme, merkeze döndürme, zam ön izlemesi ve terazi dosyası uçları açıktır; tek istekte en çok bu kadar ürün. */
         bulkMax: BULK_MAX,
         customSales: true,
+        /** Varsa hep aynı fiyattan satılan açık fiyatlı ürünlerin önerisi vardır (docs/sozlesme/sabit-fiyat-onerisi.md). */
+        steadyPrices: true,
         /** Varsa bulunamayan barkodların listesi vardır (docs/sozlesme/bulunamayan-barkod.md). */
         unknownBarcodes: true,
         /** Şubeye özel KDV oranı yazılabilir. */

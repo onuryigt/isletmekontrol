@@ -29,6 +29,10 @@ import { MobilePickupController, MobilePosGiftController } from '../mobile-app/m
 import { MobilePosService } from '../mobile-app/mobile-pos.service';
 (LOYALTY_CONTROLLERS as unknown[]).push(MobilePickupController, MobilePosGiftController);
 (LOYALTY_PROVIDERS as unknown[]).push(MobilePosService);
+// Kartını göstermeyi unutan müşteri, dijital fişinden puanını alır.
+import { ReceiptClaimController, ReceiptClaimService } from '../mobile-app/receipt-claim.controller';
+(LOYALTY_CONTROLLERS as unknown[]).push(ReceiptClaimController);
+(LOYALTY_PROVIDERS as unknown[]).push(ReceiptClaimService);
 // k4-sadakat: sadakat üyesine doğum günü kutlaması (program anahtarı, üye izni, pano kartı, zamanlayıcı).
 import { LoyaltyBirthdayController } from './loyalty-birthday.controller';
 import { LoyaltyBirthdayScheduler } from './loyalty-birthday.scheduler';

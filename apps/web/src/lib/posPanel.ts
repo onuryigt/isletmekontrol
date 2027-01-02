@@ -72,7 +72,7 @@ export function saveTerminalToken(token: string): boolean {
   }
 }
 
-export const POS_MENU_INVALIDATE = ['pos-menu', 'pos-link-options', 'pos-menu-custom-sales', 'pos-unknown-barcodes'];
+export const POS_MENU_INVALIDATE = ['pos-menu', 'pos-link-options', 'pos-menu-custom-sales', 'pos-steady-prices', 'pos-unknown-barcodes'];
 export const POS_METHODS_INVALIDATE = ['pos-payment-methods'];
 export const POS_TERMINALS_INVALIDATE = ['pos-terminals'];
 export const POS_STAFF_INVALIDATE = ['pos-staff'];
