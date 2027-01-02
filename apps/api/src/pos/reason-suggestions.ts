@@ -15,7 +15,7 @@ const LONGEST = 80;
 const PHONE = /(?:\d[\s().\/-]*){7,}/;
 /** İşlemin kendi adından başka bir şey anlatmayan açıklamalar. */
 const EMPTY_WORDS = new Set(['diger', 'iptal', 'iade', 'ikram', 'indirim', 'zayi', 'fiyat', 'odenmez', 'yok', 'sebep yok', 'test', 'deneme', 'bilmiyorum', 'bilinmiyor', 'musteri', 'personel', 'other', 'void', 'none']);
-const CATCH_ALL = /^(diger|other|baska|aciklama|sebep yaz|sebebi yaz)/;
+const CATCH_ALL = /^(diger|other)\b|^baska( (bir )?(sebep|neden)\w*)?$|^aciklama( (yaz|gir)\w*)?$|^sebe(p|bi) yaz\w*$/;
 /** Ayar açıklama isterken sunucu adisyonun notunu yazar (`takeReason`). */
 const TICKET_NOTE = /^Adisyon notu:/;
 

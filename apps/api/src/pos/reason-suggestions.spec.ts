@@ -16,6 +16,8 @@ describe('"Diğer" altında elle yazılan sebepler', () => {
 
   it('işletmenin "Diğer" yerine açtığı serbest sebep de sayılır', () => {
     expect(texts(typed('yanlış masa', 5, { reason: 'Açıklama yaz' }))).toEqual(['yanlış masa']);
+    expect(texts(typed('yanlış masa', 5, { reason: 'Başka sebep' }))).toEqual(['yanlış masa']);
+    expect(texts(typed('yanlış masa', 5, { reason: 'Başka masaya taşındı' }))).toEqual([]);
   });
 
   it('bir adisyonda toplu yapılan işlem bir kez sayılır', () => {

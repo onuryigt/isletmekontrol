@@ -186,6 +186,15 @@ describe('uygulama değerlendirmeleri', () => {
     fireEvent.click(within(box).getByRole('button', { name: 'Bekleme süresi (4)' }));
     await waitFor(() => expect(paths().at(-1)).toContain('topic=WAIT'));
     expect(screen.getByRole('button', { name: 'Bekleme süresi (4)' })).toHaveAttribute('aria-pressed', 'true');
+    // Konu 3 yıldız ve altından sayılır: yıldız süzgeciyle birlikte sayı listeyi tutmazdı, biri ötekini kaldırır.
+    const low = screen.getByRole('checkbox', { name: 'Yalnız 1-2 yıldız' });
+    fireEvent.click(low);
+    await waitFor(() => expect(paths().at(-1)).toContain('maxStars=2'));
+    expect(paths().at(-1)).not.toContain('topic');
+    fireEvent.click(screen.getByRole('button', { name: 'Garson ve hizmet (3)' }));
+    await waitFor(() => expect(paths().at(-1)).toContain('topic=STAFF'));
+    expect(paths().at(-1)).not.toContain('maxStars');
+    expect(low).not.toBeChecked();
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Şube' }));
     fireEvent.click(screen.getByRole('option', { name: 'Sahil' }));
     await waitFor(() => expect(paths().at(-1)).toContain('branchId=y'));

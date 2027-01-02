@@ -3,7 +3,7 @@
  * fişe geçiş ve üyeye yanıt. Yanıtta `paged` yoksa sunucu eskidir: süzgeç gönderilmez, düşük yıldız
  * gelen kayıtların içinden seçilir.
  */
-import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, Link, MenuItem, Rating, Stack, Table, TableBody, TableCell, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Grid, LinearProgress, Link, MenuItem, Rating, Stack, Table, TableBody, TableCell, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -94,7 +94,7 @@ export function RatingsTab({ businessId, branches = [], editItems = false }: { b
             {branches.map((b) => <MenuItem key={b.id} value={b.id}>{b.name}</MenuItem>)}
           </TextField>
         )}
-        <FormControlLabel control={<Checkbox checked={low} onChange={(e) => filter(() => setLow(e.target.checked))} />} label={translate('Yalnız 1-2 yıldız')} />
+        <FormControlLabel control={<Checkbox checked={low} onChange={(e) => filter(() => { setLow(e.target.checked); setPicked(null); })} />} label={translate('Yalnız 1-2 yıldız')} />
       </Stack>
       {send.data && <Alert severity="success">{send.data.notified ? translate('Yanıt kaydedildi ve üyenin telefonuna bildirim gitti.') : translate('Yanıt kaydedildi; üyenin bildirimi kapalı, uygulamada görecek.')}</Alert>}
       {q.isPending ? <Loading /> : <ErrorAlert error={q.error} />}
@@ -111,7 +111,9 @@ export function RatingsTab({ businessId, branches = [], editItems = false }: { b
           {base.data.causes && (q.data.distribution?.['1'] ?? 0) + (q.data.distribution?.['2'] ?? 0) >= 3 && (
             <RatingCauses businessId={businessId} editItems={editItems} query={new URLSearchParams({ businessId, ...(range ? { from: range.from, to: range.to } : {}), ...(branch ? { branchId: branch } : {}) }).toString()} />
           )}
-          {q.data.topics && <Topics data={q.data.topics} value={topic} onPick={(k) => filter(() => setPicked({ key: k, scope: scopeKey }))} />}
+          {q.data.topics && <Topics data={q.data.topics} value={topic} onPick={(k) => filter(() => { setPicked({ key: k, scope: scopeKey }); setLow(false); })} />}
+          {view.isPlaceholderData && <LinearProgress aria-label={translate('Yükleniyor')} />}
+          <Box sx={{ opacity: view.isPlaceholderData ? 0.5 : 1 }} aria-busy={view.isPlaceholderData}>
           {rows.length === 0 ? (
             filtered && q.data.count > 0
               ? <EmptyState title={translate('Bu süzgeçte değerlendirme yok')} text={translate('Yıldız, şube ya da tarih seçimini değiştirin.')} />
@@ -147,6 +149,7 @@ export function RatingsTab({ businessId, branches = [], editItems = false }: { b
               </Table>
             </ResponsiveTable>
           )}
+          </Box>
           {paged && (q.data.total ?? 0) > PAGE && (
             <TablePagination component="div" count={q.data.total ?? 0} page={page} rowsPerPage={PAGE} rowsPerPageOptions={[PAGE]} onPageChange={(_, n) => setPage(n)}
               labelDisplayedRows={({ from, to, count }) => translate('{from}–{to} / {count}', { from: fmtNumber(from), to: fmtNumber(to), count: fmtNumber(count) })} />
