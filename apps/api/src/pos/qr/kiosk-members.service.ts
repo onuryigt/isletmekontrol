@@ -5,6 +5,7 @@ import { t } from '../../i18n/dictionary';
 import { accountLanguage } from '../../i18n/language';
 import { asciiOnly, RESEND_COOLDOWN_SECONDS, smsText } from '../../phone/phone-code';
 import { SMS_SENDER, type SmsSender } from '../../phone/sms';
+import { pastBaskets } from '../../mobile-app/past-baskets';
 import { normalizeMobile } from '../../sales/customer-ref';
 import { activeProgram } from '../loyalty-pay';
 import type { TerminalCtx } from '../pos-auth.service';
@@ -66,7 +67,8 @@ export class KioskMembersService {
   async verify(term: TerminalCtx, dto: KioskCodeDto) {
     const r = await this.run(term, dto, 'sms', async (tx, s, program, spend) => {
       const m = await loginByCode(tx, s, dto.code);
-      return m instanceof Error ? m : loginView(tx, m, program, 'SMS', spend);
+      // Kart başkasının elinde olabilir: geçen siparişler yalnız telefonunu doğrulayana gösterilir.
+      return m instanceof Error ? m : { ...(await loginView(tx, m, program, 'SMS', spend)), past: await pastBaskets(tx, m.id, { branchId: term.branchId, member: m }) };
     });
     if (r instanceof Error) throw r;
     return r;

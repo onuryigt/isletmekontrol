@@ -10,11 +10,12 @@ import { parseTl } from '../../../lib/posHub';
 import { NoteKeyboard } from '../NoteKeyboard';
 import { type GuestPhrase, say } from './guestSay';
 import { guestWords } from './guestWords';
+import type { PastBasket } from './MobileMenu';
 import type { Client } from './types';
 
 export type MemberLogin = { card: boolean; sms: boolean; spend: boolean };
 export type Member = {
-  name: string; method: 'CARD' | 'SMS'; balance: number; canSpend: boolean; expiresInSeconds: number;
+  name: string; method: 'CARD' | 'SMS'; balance: number; canSpend: boolean; expiresInSeconds: number; /** Yalnız SMS girişinde; eski sunucuda yok. */ past?: PastBasket[];
   program: { type: 'POINTS' | 'STAMP' | 'DISCOUNT'; name: string | null; stampThreshold: number | null; stampReward: string | null; discountRateBp: number | null };
 };
 export type LoyaltyQuote =
