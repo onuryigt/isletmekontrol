@@ -60,6 +60,7 @@ import {
   readiness,
   STATUS_LABEL,
   todayIn,
+  targetText,
 } from './network.logic';
 import { tmsg } from '../i18n/msg';
 import { t } from '../i18n/dictionary';
@@ -222,7 +223,7 @@ export class NetworkService {
         regions: regionRows,
         formats: formats.filter((f) => !f.archivedAt).map((f) => ({ id: f.id, name: f.name, description: f.description, branchCount: rows.filter((x) => x.formatId === f.id).length })),
         branches: rows,
-        statuses: Object.entries(STATUS_LABEL).map(([key, label]) => ({ key, label, count: rows.filter((x) => x.status === key).length })),
+        statuses: Object.entries(STATUS_LABEL).map(([key, label]) => ({ key, label: labelText(label), count: rows.filter((x) => x.status === key).length })),
       };
     });
   }
@@ -542,7 +543,7 @@ export class NetworkService {
     return this.db.run(access, async (tx) => {
       await requireBranches(tx, access.accountId);
       const r = await this.resolveTarget(tx, access, t, VIEW);
-      return { branches: r.branches.map((b) => ({ branchId: b.id, branchName: b.name })), skipped: r.skipped, label: r.label };
+      return { branches: r.branches.map((b) => ({ branchId: b.id, branchName: b.name })), skipped: r.skipped, label: targetText(r.label) };
     });
   }
 
@@ -621,7 +622,7 @@ export class NetworkService {
           return {
             id: d.id,
             title: d.title,
-            targetLabel: d.targetLabel,
+            targetLabel: targetText(d.targetLabel),
             branchCount: d.branchCount,
             dueAt: d.dueAt,
             createdByName: d.createdByName,

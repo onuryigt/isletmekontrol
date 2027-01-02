@@ -11,7 +11,9 @@ import {
   previousRange,
   projectProgress,
   readiness,
+  targetText,
 } from './network.logic';
+import { runWithRequestLanguage } from '../i18n/language';
 
 describe('ağ yönetimi kuralları', () => {
   it('şube durum geçişleri', () => {
@@ -88,5 +90,16 @@ describe('ağ yönetimi kuralları', () => {
     expect(previousRange('2027-03-08', '2027-03-14')).toEqual({ from: '2027-03-01', to: '2027-03-07' });
     expect(changePct(110, 100)).toBe(10);
     expect(changePct(5, 0)).toBeNull();
+  });
+});
+
+describe('istek dilinde adlar', () => {
+  it('belge türü ve görev hedefi çevrilir, bölge adı kalır', () => {
+    runWithRequestLanguage({ headers: { 'accept-language': 'en' } } as never, undefined, () => {
+      expect(compliance([], '2027-01-02').missing).toContain('Lease agreement');
+      expect(targetText('Bölge: Ege · 3 şube')).toBe('Region: Ege · 3 branches');
+    });
+    expect(compliance([], '2027-01-02').missing).toContain('Kira sözleşmesi');
+    expect(targetText('Bölge: Ege · 3 şube')).toBe('Bölge: Ege · 3 şube');
   });
 });

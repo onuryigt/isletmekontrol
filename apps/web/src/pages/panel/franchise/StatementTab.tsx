@@ -95,12 +95,14 @@ export function StatementTab() {
         </TextField>
         <TextField size="small" type="date" label={t('Başlangıç')} value={from} onChange={(e) => set('baslangic', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         <TextField size="small" type="date" label={t('Bitiş')} value={to} onChange={(e) => set('bitis', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-        <Button startIcon={<DownloadIcon />} disabled={!s} onClick={() => s && saveBlob(new Blob([statementCsv(s)], { type: 'text/csv;charset=utf-8' }), `ekstre-${s.branch.name}-${from}-${to}.csv`)}>
-          {t('CSV')}
-        </Button>
-        <Button startIcon={<PrintIcon />} disabled={!s} onClick={() => window.print()}>
-          {t('Yazdır')}
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <Button startIcon={<DownloadIcon />} disabled={!s} onClick={() => s && saveBlob(new Blob([statementCsv(s)], { type: 'text/csv;charset=utf-8' }), `ekstre-${s.branch.name}-${from}-${to}.csv`)}>
+            {t('CSV')}
+          </Button>
+          <Button startIcon={<PrintIcon />} disabled={!s} onClick={() => window.print()}>
+            {t('Yazdır')}
+          </Button>
+        </Stack>
       </Stack>
       <Stack direction="row" spacing={1}>
         {months.map((m) => {
