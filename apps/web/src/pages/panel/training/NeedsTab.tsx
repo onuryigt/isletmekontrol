@@ -236,7 +236,7 @@ export function NeedDialog({ need, source, onClose }: { need?: TrainingNeed; sou
   }
   const valid = subject.trim().length >= 3 && reason.trim().length >= 3;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
       <DialogTitle>{need ? translate('Eğitim ihtiyacı') : translate('Eğitim ihtiyacı aç')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -317,7 +317,7 @@ export function NeedDialog({ need, source, onClose }: { need?: TrainingNeed; sou
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={!valid || save.isPending}>
           {need ? translate('Kaydet') : translate('Aç')}
         </Button>

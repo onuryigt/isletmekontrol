@@ -360,7 +360,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
         />
       )}
       {deviation && (
-        <Dialog open onClose={() => setDeviation(null)} maxWidth="sm" fullWidth aria-labelledby="fiyat-sapmasi-baslik">
+        <Dialog open onClose={save.isPending ? undefined : () => setDeviation(null)} maxWidth="sm" fullWidth aria-labelledby="fiyat-sapmasi-baslik">
           <DialogTitle id="fiyat-sapmasi-baslik">{t('Fiyat son alıştan sapıyor')}</DialogTitle>
           <DialogContent>
             <Alert severity="warning" sx={{ mb: 1.5 }}>
@@ -380,7 +380,7 @@ function EntryDialog({ scope, selectedWarehouse, suppliers, onClose }: { selecte
             {effect && <Box sx={{ mt: 2 }}><PriceEffect query={effect} show /></Box>}
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setDeviation(null)}>{t('Fiyatı düzelt')}</Button>
+            <Button onClick={() => setDeviation(null)} disabled={save.isPending}>{t('Fiyatı düzelt')}</Button>
             <Button
               variant="contained"
               color="warning"

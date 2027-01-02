@@ -298,14 +298,14 @@ export function RecallDocuments({ recallId, detail }: { recallId: string; detail
       {upload.error && <ErrorAlert error={upload.error} />}
       {downloadError ? <ErrorAlert error={downloadError} /> : null}
       {removing && (
-        <Dialog open onClose={() => setRemoving(null)} maxWidth="xs" fullWidth aria-labelledby="belge-sil-baslik">
+        <Dialog open onClose={remove.isPending ? undefined : () => setRemoving(null)} maxWidth="xs" fullWidth aria-labelledby="belge-sil-baslik">
           <DialogTitle id="belge-sil-baslik">{t('Belgeyi kaldır')}</DialogTitle>
           <DialogContent>
             <Typography variant="body2">{t('{dosya} belgesi kaldırılsın mı? Bu işlem geri alınamaz.', { dosya: removing.fileName })}</Typography>
             {remove.error && <ErrorAlert error={remove.error} />}
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setRemoving(null)}>{t('Vazgeç')}</Button>
+            <Button onClick={() => setRemoving(null)} disabled={remove.isPending}>{t('Vazgeç')}</Button>
             <Button color="error" variant="contained" disabled={remove.isPending} onClick={() => remove.mutate(removing.id, { onSuccess: () => setRemoving(null) })}>
               {t('Kaldır')}
             </Button>

@@ -273,7 +273,7 @@ export function SessionFormDialog({ session, need, onClose, onCreated }: { sessi
   const courseList = (courses.data ?? []).filter((c) => c.status !== 'ARCHIVED');
   const valid = (f.title.trim().length >= 3 || !!f.courseId) && f.location.trim().length >= 2 && f.trainerName.trim().length >= 2 && !!f.startsAt && !!f.endsAt;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
       <DialogTitle>{session ? t('Oturumu düzenle') : t('Yeni oturum')}</DialogTitle>
       <DialogContent>
         {need && (
@@ -337,7 +337,7 @@ export function SessionFormDialog({ session, need, onClose, onCreated }: { sessi
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={save.isPending || !valid}>
           {session ? t('Kaydet') : t('Oturumu aç')}
         </Button>
@@ -369,7 +369,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
   const actions = manage || (modern && !!s?.canManage && s.status === 'DONE' && s.attendees.some((a) => a.checkedInAt));
   const invited = new Set(s?.attendees.map((a) => a.membershipId) ?? []);
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="oturum-baslik">
+    <Dialog open onClose={invite.isPending || code.isPending || close.isPending || cancel.isPending ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="oturum-baslik">
       <DialogTitle id="oturum-baslik">{s ? s.title : t('Oturum')}</DialogTitle>
       <DialogContent>
         {q.isPending ? (
@@ -528,7 +528,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
           </>
         )}
         <SessionIcsButton id={id} />
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={invite.isPending || code.isPending || close.isPending || cancel.isPending}>{t('Kapat')}</Button>
       </DialogActions>
       {editing && s && <SessionFormDialog session={s} onClose={() => setEditing(false)} />}
       <ConfirmDialog
@@ -541,7 +541,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
         onConfirm={() => close.mutate(undefined, { onSuccess: () => setConfirm(null) })}
         onClose={() => setConfirm(null)}
       />
-      <Dialog open={confirm === 'cancel'} onClose={() => setConfirm(null)} maxWidth="xs" fullWidth>
+      <Dialog open={confirm === 'cancel'} onClose={cancel.isPending ? undefined : () => setConfirm(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{t('Oturum iptal edilsin mi?')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -551,7 +551,7 @@ function SessionDialog({ id, onClose }: { id: string; onClose(): void }) {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirm(null)}>{t('Vazgeç')}</Button>
+          <Button onClick={() => setConfirm(null)} disabled={cancel.isPending}>{t('Vazgeç')}</Button>
           <Button color="error" variant="contained" disabled={reason.trim().length < 3 || cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setConfirm(null) })}>
             {t('İptal et')}
           </Button>

@@ -239,13 +239,13 @@ export function DraftBar({
           }}
         />
       )}
-      <Dialog open={confirmDiscard} onClose={() => setConfirmDiscard(false)} aria-labelledby="draft-discard-title">
+      <Dialog open={confirmDiscard} onClose={discard.isPending ? undefined : () => setConfirmDiscard(false)} aria-labelledby="draft-discard-title">
         <DialogTitle id="draft-discard-title">{translate('Taslaklar silinsin mi?')}</DialogTitle>
         <DialogContent>
           <Typography>{translate('Bu haftadaki {n} taslak vardiya silinir. Onaylanmış vardiyalar etkilenmez.', { n: drafts.length })}</Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirmDiscard(false)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setConfirmDiscard(false)} disabled={discard.isPending}>{translate('Vazgeç')}</Button>
           <Button
             color="error"
             variant="contained"

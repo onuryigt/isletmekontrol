@@ -399,7 +399,7 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
   const state = a ? announcementState(a) : null;
 
   return (
-    <Drawer anchor="right" open onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 560 }, p: 2.5 } } }}>
+    <Drawer anchor="right" open onClose={act.isPending ? undefined : onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 560 }, p: 2.5 } } }}>
       <Stack direction="row" alignItems="flex-start" spacing={1}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="h6" component="h2" sx={{ overflowWrap: 'anywhere' }}>
@@ -415,7 +415,7 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
             </Stack>
           )}
         </Box>
-        <IconButton aria-label={translate('Kapat')} onClick={onClose}>
+        <IconButton aria-label={translate('Kapat')} onClick={onClose} disabled={act.isPending}>
           <CloseIcon />
         </IconButton>
       </Stack>
@@ -556,7 +556,7 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
           }}
         />
       )}
-      <Dialog open={templateOpen} onClose={() => setTemplateOpen(false)} maxWidth="xs" fullWidth>
+      <Dialog open={templateOpen} onClose={act.isPending ? undefined : () => setTemplateOpen(false)} maxWidth="xs" fullWidth>
         <DialogTitle>{translate('Şablon olarak kaydet')}</DialogTitle>
         <DialogContent>
           <TextField autoFocus fullWidth label={translate('Şablon adı')} value={templateName} onChange={(e) => setTemplateName(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} sx={{ mt: 1 }} />
@@ -565,7 +565,7 @@ function AnnouncementDrawer({ id, onClose, onEdit, onFlash, onOpen }: { id: stri
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setTemplateOpen(false)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setTemplateOpen(false)} disabled={act.isPending}>{translate('Vazgeç')}</Button>
           <Button variant="contained" disabled={!templateName.trim() || act.isPending} onClick={() => run('template')}>
             {translate('Kaydet')}
           </Button>

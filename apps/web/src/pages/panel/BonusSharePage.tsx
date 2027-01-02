@@ -262,7 +262,7 @@ function CreateDialog({ onClose, onCreated, tipsKnown }: { onClose(): void; onCr
   }
   const poolOk = fromTips ? tips.isSuccess && !tips.isFetching && tips.data.amount > 0 && !tips.data.taken.length : (kurusFromInput(pool) ?? 0) > 0;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
       <DialogTitle>{translate('Yeni prim paylaşımı')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -331,7 +331,7 @@ function CreateDialog({ onClose, onCreated, tipsKnown }: { onClose(): void; onCr
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={create.isPending || !poolOk || name.trim().length < 2 || !biz}>
           {translate('Hesapla')}
         </Button>

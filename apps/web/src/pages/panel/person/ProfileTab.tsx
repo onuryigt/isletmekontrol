@@ -183,7 +183,7 @@ function ProfileEditDialog({ id, name, profile, sensitive, onClose }: { id: stri
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="md">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{name}{t(': özlük bilgileri')}</DialogTitle>
         <DialogContent>
@@ -210,7 +210,7 @@ function ProfileEditDialog({ id, name, profile, sensitive, onClose }: { id: stri
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || Object.keys(body).length === 0}>
             {t('Kaydet')}
           </Button>
@@ -327,7 +327,7 @@ function PendingChange({ change, onDecided }: { change: ProfileChangeRow; onDeci
         </Typography>
       )}
       {rejecting && (
-        <Dialog open onClose={() => setRejecting(false)} fullWidth maxWidth="xs">
+        <Dialog open onClose={reject.isPending ? undefined : () => setRejecting(false)} fullWidth maxWidth="xs">
           <DialogTitle>{t('Düzeltme reddedilsin mi?')}</DialogTitle>
           <DialogContent>
             <ErrorAlert error={reject.error} />
@@ -344,7 +344,7 @@ function PendingChange({ change, onDecided }: { change: ProfileChangeRow; onDeci
             />
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setRejecting(false)}>{t('Vazgeç')}</Button>
+            <Button onClick={() => setRejecting(false)} disabled={reject.isPending}>{t('Vazgeç')}</Button>
             <Button color="error" variant="contained" disabled={reject.isPending || note.trim().length < 2} onClick={() => reject.mutate(undefined, { onSuccess: () => onDecided(t('Düzeltme isteği reddedildi; kişiye bildirildi.')) })}>
               {t('Reddet')}
             </Button>

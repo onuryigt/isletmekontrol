@@ -241,7 +241,7 @@ function AddOverrideDialog({ till, membershipId, data, catalog, onPinRemoved, on
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('İzin istisnası: {kisi}', { kisi: data.fullName })}</DialogTitle>
         <DialogContent>
@@ -329,7 +329,7 @@ function AddOverrideDialog({ till, membershipId, data, catalog, onPinRemoved, on
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {t('Kaydet')}
           </Button>

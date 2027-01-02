@@ -361,7 +361,7 @@ export function RoleDialog({
   // İzin artınca başkasının verdiği PIN'ler kalkar. Pencerede söylenir: uzun rol listesinde sayfanın başı görünmez.
   if (save.data?.pinRemoved) {
     return (
-      <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
         <DialogTitle>{name.trim()}</DialogTitle>
         <DialogContent>
           <Alert severity="info">
@@ -369,7 +369,7 @@ export function RoleDialog({
           </Alert>
         </DialogContent>
         <DialogActions>
-          <Button variant="contained" onClick={onClose} sx={{ minHeight: 48 }}>
+          <Button variant="contained" onClick={onClose} sx={{ minHeight: 48 }} disabled={save.isPending}>
             {t('Tamam')}
           </Button>
         </DialogActions>
@@ -377,7 +377,7 @@ export function RoleDialog({
     );
   }
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{role ? t('{name} rolünü düzenle', { name: role.name }) : t('Yeni rol')}</DialogTitle>
       <Box sx={{ px: 3, pb: 1.5 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 0.5 }}>
@@ -502,7 +502,7 @@ export function RoleDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || !nameOk} onClick={submit}>
           {t('Kaydet')}
         </Button>

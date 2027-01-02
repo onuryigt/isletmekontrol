@@ -4,7 +4,7 @@ Yanıtı kaybolan bir kayıt isteği yeniden gönderilince ikinci kayıt açılm
 
 ## Uçlar
 
-`POST /finance/expenses`, `/staff-payments`, `/finance/invoices`, `/finance/other-payments`, `/franchise-office/entries`, `/franchise-office/transfers`, `/franchise-office/shared-costs`, `/loyalty/members/:id/earn`, `/redeem`, `/adjust`, `/pos-admin/staff-points/wallets/:id/grant`, `/bonus/plans/:id/points`, `/sales-reports-network/channel-settlements`, `/accounting/fixed-assets`, `/finance/recurring-costs`, `/purchasing/requests`, `/purchasing/orders`, `/purchasing/suggestions/order`, `/purchasing/orders/from-stock-requests`, `/production/work-orders`.
+`POST /finance/expenses`, `/staff-payments`, `/finance/invoices`, `/finance/other-payments`, `/franchise-office/entries`, `/franchise-office/transfers`, `/franchise-office/shared-costs`, `/loyalty/members/:id/earn`, `/redeem`, `/adjust`, `/pos-admin/staff-points/wallets/:id/grant`, `/bonus/plans/:id/points`, `/sales-reports-network/channel-settlements`, `/accounting/fixed-assets`, `/finance/recurring-costs`, `/purchasing/requests`, `/purchasing/orders`, `/purchasing/suggestions/order`, `/purchasing/orders/from-stock-requests`, `/production/work-orders`, `/overtime`, `/open-shifts`, `/tasks`, `/tasks/urgent`, `/stock/product-requests`.
 
 ## Sözleşme
 

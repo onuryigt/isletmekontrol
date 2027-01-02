@@ -315,7 +315,7 @@ export function DocumentDialog(props: { membershipId: string; personName: string
   }
 
   return (
-    <Dialog open onClose={props.onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : props.onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{doc ? translate('Belgeyi düzenle') : translate('{kisi} için belge ekle', { kisi: props.personName })}</DialogTitle>
         <DialogContent>
@@ -381,7 +381,7 @@ export function DocumentDialog(props: { membershipId: string; personName: string
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose}>{fileError ? translate('Kapat') : translate('Vazgeç')}</Button>
+          <Button onClick={props.onClose} disabled={save.isPending}>{fileError ? translate('Kapat') : translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !!fileError || !typeId || (needsExpiry && !expiresOn) || dateOrder}>
             {translate('Kaydet')}
           </Button>

@@ -371,7 +371,7 @@ function DeliveriesDialog({ endpoint, events, onClose }: { endpoint: WebhookEndp
   const retryAll = useWebhookMutation<void, { queued: number }>((a) => a.post(`${base}/retry-failed`));
   const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={retry.isPending || retryAll.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{translate('Gönderimler · {ad}', { ad: endpoint.name })}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -429,7 +429,7 @@ function DeliveriesDialog({ endpoint, events, onClose }: { endpoint: WebhookEndp
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button variant="contained" onClick={onClose}>{translate('Kapat')}</Button>
+        <Button variant="contained" onClick={onClose} disabled={retry.isPending || retryAll.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

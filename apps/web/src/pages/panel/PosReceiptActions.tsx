@@ -611,7 +611,7 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
     save.mutate({ paymentMethodId: picked, amount: k, note: note.trim() || null }, { onSuccess: onClose });
   };
   return (
-    <Drawer anchor="right" open onClose={onClose} sx={{ zIndex: theme => theme.zIndex.modal + 1 }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 400 }, p: 2.5 }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
+    <Drawer anchor="right" open onClose={save.isPending ? undefined : onClose} sx={{ zIndex: theme => theme.zIndex.modal + 1 }} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 400 }, p: 2.5 }, role: 'dialog', 'aria-labelledby': titleId } as object }}>
       <Box component="form" onSubmit={submit} noValidate>
         <Typography id={titleId} component="h2" sx={{ fontSize: 18, fontWeight: 600, mb: 0.5 }}>
           {translate('Ödeme ekle')}
@@ -641,7 +641,7 @@ function AddPaymentDrawer({ ticket, branchId, currency, given, remaining, onClos
           )}
           <ErrorAlert error={save.error} />
           <Stack direction="row" spacing={1} justifyContent="flex-end">
-            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={save.isPending || !methods.list.length}>
               {translate('Ödemeyi kaydet')}
             </Button>

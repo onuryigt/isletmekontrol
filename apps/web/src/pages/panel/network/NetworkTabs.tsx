@@ -236,7 +236,7 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
       </Card>
 
       {region && (
-        <Dialog open onClose={() => setRegion(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveRegion.mutate(region, { onSuccess: () => setRegion(null) }); }}>
+        <Dialog open onClose={saveRegion.isPending ? undefined : () => setRegion(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveRegion.mutate(region, { onSuccess: () => setRegion(null) }); }}>
           <DialogTitle>{region.id ? translate('Bölgeyi düzenle') : translate('Bölge ekle')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -255,13 +255,13 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setRegion(null)}>{translate('Vazgeç')}</Button>
+            <Button onClick={() => setRegion(null)} disabled={saveRegion.isPending}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={saveRegion.isPending}>{translate('Kaydet')}</Button>
           </DialogActions>
         </Dialog>
       )}
       {format && (
-        <Dialog open onClose={() => setFormat(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveFormat.mutate(format, { onSuccess: () => setFormat(null) }); }}>
+        <Dialog open onClose={saveFormat.isPending ? undefined : () => setFormat(null)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); saveFormat.mutate(format, { onSuccess: () => setFormat(null) }); }}>
           <DialogTitle>{format.id ? translate('Formatı düzenle') : translate('Format ekle')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -271,7 +271,7 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setFormat(null)}>{translate('Vazgeç')}</Button>
+            <Button onClick={() => setFormat(null)} disabled={saveFormat.isPending}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={saveFormat.isPending}>{translate('Kaydet')}</Button>
           </DialogActions>
         </Dialog>
@@ -313,7 +313,7 @@ export function OpeningsTab({ data }: { data: NetworkOverview }) {
         <EmptyState title={translate('Açılış projesi yok')} text={translate('Yeni şube için proje açın: hazır aşama listesi hedef güne göre takvimlenir, adımları şubede göreve çevirebilirsiniz.')} />
       ) : q.data.map((p) => <ProjectCard key={p.id} p={p} />)}
       {open && (
-        <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => {
+        <Dialog open onClose={create.isPending ? undefined : () => setOpen(false)} fullWidth maxWidth="xs" component="form" onSubmit={(e: FormEvent) => {
           e.preventDefault();
           create.mutate({ branchId: form.branchId, name: form.name, targetOn: form.targetOn || null, ownerMembershipId: form.ownerMembershipId || null }, { onSuccess: () => setOpen(false) });
         }}>
@@ -333,7 +333,7 @@ export function OpeningsTab({ data }: { data: NetworkOverview }) {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>
+            <Button onClick={() => setOpen(false)} disabled={create.isPending}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={create.isPending}>{translate('Oluştur')}</Button>
           </DialogActions>
         </Dialog>
@@ -599,7 +599,7 @@ export function LaunchesTab({ data }: { data: NetworkOverview }) {
         <EmptyState title={translate('Lansman yok')} text={translate('Yeni ürünü şubelerde planlı açın: fiyat, reçete ve görsel hazırlığı otomatik denetlenir; şubeler kendi maddelerini işaretler.')} />
       ) : q.data.map((l) => <LaunchCard key={l.id} l={l} />)}
       {open && (
-        <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => {
+        <Dialog open onClose={create.isPending ? undefined : () => setOpen(false)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => {
           e.preventDefault();
           create.mutate({ ...target, name: form.name, launchOn: form.launchOn, itemId: form.itemId || null, autoLive: !!form.itemId && form.autoLive, description: form.description || null, checklist: form.checklist.split('\n').map((s) => s.trim()).filter(Boolean) }, { onSuccess: () => setOpen(false) });
         }}>
@@ -622,7 +622,7 @@ export function LaunchesTab({ data }: { data: NetworkOverview }) {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>
+            <Button onClick={() => setOpen(false)} disabled={create.isPending}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={create.isPending || emptyTarget(target)}>{translate('Planla')}</Button>
           </DialogActions>
         </Dialog>

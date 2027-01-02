@@ -393,7 +393,7 @@ describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
     await userEvent.type(screen.getByLabelText('Kontrol listesi'), 'Kasayı say{enter}{enter}Işıkları kapat');
     await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/tasks')).toHaveLength(1));
-    expect(api.find('POST', '/tasks')[0].body).toEqual({ branchId: BRANCH_ID, title: 'Kapanış', checklist: ['Kasayı say', 'Işıkları kapat'], photoRequired: false });
+    expect(api.find('POST', '/tasks')[0].body).toEqual({ clientRequestId: expect.any(String), branchId: BRANCH_ID, title: 'Kapanış', checklist: ['Kasayı say', 'Işıkları kapat'], photoRequired: false });
   });
 
   it('fotoğraf isteyen görev ekler', async () => {
@@ -411,7 +411,7 @@ describe('yönetim: vardiya, giriş-çıkış, görev, izin', () => {
     await userEvent.click(screen.getByLabelText('Tamamlarken fotoğraf iste'));
     await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('POST', '/tasks')).toHaveLength(1));
-    expect(api.find('POST', '/tasks')[0].body).toEqual({ branchId: BRANCH_ID, title: 'Vitrin', checklist: [], photoRequired: true });
+    expect(api.find('POST', '/tasks')[0].body).toEqual({ clientRequestId: expect.any(String), branchId: BRANCH_ID, title: 'Vitrin', checklist: [], photoRequired: true });
   });
 
   it('seçilen günlerde tekrarlı görev tanımlar, durdurur', async () => {

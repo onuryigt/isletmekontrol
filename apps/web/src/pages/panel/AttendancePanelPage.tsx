@@ -542,7 +542,7 @@ export function AttendancePanelPage() {
           onClose={() => { setEditing(null); setPrefill(null); }}
         />
       )}
-      <Dialog open={!!deleting} onClose={() => setDeleting(null)} maxWidth="xs" fullWidth>
+      <Dialog open={!!deleting} onClose={remove.isPending ? undefined : () => setDeleting(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{translate('Kaydı sil')}</DialogTitle>
         <DialogContent>
           <ErrorAlert error={remove.error} />
@@ -559,7 +559,7 @@ export function AttendancePanelPage() {
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleting(null)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setDeleting(null)} disabled={remove.isPending}>{translate('Vazgeç')}</Button>
           <Button
             variant="contained"
             color="error"

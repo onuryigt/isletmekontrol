@@ -579,7 +579,7 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
   );
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="rules-title">
+    <Dialog open onClose={save.isPending || reset.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="rules-title">
       <Box component="form" onSubmit={submit} noValidate>
         <DialogTitle id="rules-title">{translate('Şüpheli işlem kuralları')}</DialogTitle>
         <DialogContent>
@@ -704,7 +704,7 @@ export function AlertRulesDialog({ initialBranchId, onClose }: { initialBranchId
               {translate('Varsayılana döndür')}
             </Button>
           )}
-          <Button onClick={onClose}>{readOnly ? translate('Kapat') : translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending || reset.isPending}>{readOnly ? translate('Kapat') : translate('Vazgeç')}</Button>
           {!readOnly && (
             <Button type="submit" variant="contained" disabled={busy || !form}>
               {translate('Kaydet')}

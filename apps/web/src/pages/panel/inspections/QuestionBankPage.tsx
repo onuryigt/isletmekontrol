@@ -317,7 +317,7 @@ function QuestionDrawer({ meta, question, sections, defaultSection, onClose }: {
   const show = (k: keyof Draft) => (touched ? errors[k] : undefined);
   const typeHelp = meta.answerTypes.find((t) => t.key === d.answerType)?.help;
   return (
-    <Drawer anchor="right" open onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 } } } }}>
+    <Drawer anchor="right" open onClose={save.isPending ? undefined : onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 460 } } } }}>
       <Box component="form" noValidate sx={{ p: 2.5 }} aria-label={question ? translate('Soruyu düzenle') : translate('Yeni soru')} onSubmit={(e) => (e.preventDefault(), submit())}>
         <Typography variant="h6" sx={{ mb: 2 }}>
           {question ? translate('Soruyu düzenle') : translate('Yeni soru')}
@@ -414,7 +414,7 @@ function QuestionDrawer({ meta, question, sections, defaultSection, onClose }: {
           <FormControlLabel control={<Checkbox checked={d.allowNa} onChange={(e) => set('allowNa', e.target.checked)} />} label={translate('Uygulanmaz seçilebilir (puana katılmaz)')} />
           <ErrorAlert error={save.error} />
           <Stack direction="row" spacing={1} justifyContent="flex-end">
-            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={save.isPending || (touched && !valid)}>
               {translate('Kaydet')}
             </Button>

@@ -145,7 +145,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
     );
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={apply.isPending || undo.isPending || reopen.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{t('Plan öner')}</DialogTitle>
       <DialogContent>
         {drafted ? (
@@ -319,7 +319,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
       {drafted ? (
         <DialogActions sx={{ px: 3 }}>
           <Button onClick={() => setDrafted(null)}>{t('Önerilere dön')}</Button>
-          <Button variant="contained" onClick={onClose}>
+          <Button variant="contained" onClick={onClose} disabled={apply.isPending || undo.isPending || reopen.isPending}>
             {t('Taslakları göster')}
           </Button>
         </DialogActions>
@@ -327,7 +327,7 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
       <DialogActions sx={{ justifyContent: 'space-between', px: 3, flexWrap: 'wrap', gap: 1 }}>
         {toDraft ? <span /> : <FormControlLabel control={<Switch checked={notify} onChange={(e) => setNotify(e.target.checked)} />} label={t('Kişilere bildir')} />}
         <Stack direction="row" spacing={1}>
-          <Button onClick={onClose}>{t('Kapat')}</Button>
+          <Button onClick={onClose} disabled={apply.isPending || undo.isPending || reopen.isPending}>{t('Kapat')}</Button>
           <Button variant="contained" disabled={!chosen.length || apply.isPending || preview.isPending} onClick={doApply}>
             {chosen.length ? (toDraft ? t('{n} vardiyayı taslağa yaz ({saat})', { n: chosen.length, saat: fmtHours(chosenMinutes) }) : t('{n} vardiyayı ekle ({saat})', { n: chosen.length, saat: fmtHours(chosenMinutes) })) : t('Vardiya seçin')}
           </Button>

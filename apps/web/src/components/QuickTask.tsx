@@ -10,6 +10,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { t, plainText } from '../i18n';
 import { can } from '../lib/permissions';
 import { useAccountMutation, useBranchStaff, useOnce } from '../lib/queries';
+import { useSafePost } from '../lib/safePost';
 import { useAccess } from '../lib/session';
 import { ErrorAlert, useSteadyClose } from './common';
 
@@ -61,7 +62,8 @@ export function QuickTaskDialog({ branchId, after, send, onClose, ...props }: Qu
   const [made, setMade] = useState(false);
   const [followError, setFollowError] = useState<unknown>(null);
   const staff = useBranchStaff(branchId);
-  const save = useAccountMutation((api, body: object) => (send ? api.post(send.path, send.wrap(body)) : api.post('/tasks', body)), ['tasks', ...(send?.refresh ?? [])]);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: object) => (send ? api.post(send.path, send.wrap(body)) : safe.post(api, '/tasks', body)), ['tasks', ...(send?.refresh ?? [])]);
   const once = useOnce(save);
 
   const submit = (e: FormEvent) => {

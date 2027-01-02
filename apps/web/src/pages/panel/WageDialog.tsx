@@ -84,7 +84,7 @@ export function WageDialog({ membershipId, personName, onClose }: { membershipId
   const today = dayKey(new Date());
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending || remove.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{personName}{t(': ücret')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -155,7 +155,7 @@ export function WageDialog({ membershipId, personName, onClose }: { membershipId
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={save.isPending || remove.isPending}>{t('Kapat')}</Button>
         {canManage && (
           <Button type="submit" form="wage-form" variant="contained" disabled={save.isPending}>
             {t('Ücreti kaydet')}

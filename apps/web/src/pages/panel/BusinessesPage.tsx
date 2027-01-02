@@ -298,7 +298,7 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{business ? t('İşletmeyi düzenle') : t('Yeni işletme')}</DialogTitle>
         <DialogContent>
@@ -348,7 +348,7 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || f.name.trim().length < 2}>
             {t('Kaydet')}
           </Button>

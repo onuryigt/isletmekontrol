@@ -212,7 +212,7 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
           {errorText(decide.error)}
         </Alert>
       )}
-      <Dialog open={rejecting} onClose={() => setRejecting(false)} fullWidth maxWidth="xs">
+      <Dialog open={rejecting} onClose={decide.isPending ? undefined : () => setRejecting(false)} fullWidth maxWidth="xs">
         <DialogTitle>{translate('İzin talebi reddedilsin mi?')}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 1.5 }}>
@@ -226,7 +226,7 @@ export function PendingLeaveRow({ l }: { l: HomeLeave }) {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRejecting(false)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setRejecting(false)} disabled={decide.isPending}>{translate('Vazgeç')}</Button>
           <Button
             color="error"
             variant="contained"
@@ -341,7 +341,7 @@ export function CelebrateButton({ membershipId, personName, celebrated }: { memb
       <Button size="small" variant="outlined" onClick={() => setOpen(true)} aria-label={translate('{personName} için kutlama gönder', { personName })}>
         {translate('Kutla')}
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs">
+      <Dialog open={open} onClose={send.isPending ? undefined : () => setOpen(false)} fullWidth maxWidth="xs">
         <DialogTitle>{translate('{kisi} için kutlama', { kisi: personName })}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
@@ -355,7 +355,7 @@ export function CelebrateButton({ membershipId, personName, celebrated }: { memb
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setOpen(false)} disabled={send.isPending}>{translate('Vazgeç')}</Button>
           <Button
             variant="contained"
             disabled={send.isPending}

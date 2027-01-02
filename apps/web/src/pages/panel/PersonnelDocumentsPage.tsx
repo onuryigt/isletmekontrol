@@ -358,7 +358,7 @@ function TypeDialog({ type, onClose }: { type: PersonnelDocumentType | null; onC
     save.mutate(undefined, { onSuccess: onClose });
   }
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{type ? translate('Belge türünü düzenle') : translate('Belge türü ekle')}</DialogTitle>
         <DialogContent>
@@ -380,7 +380,7 @@ function TypeDialog({ type, onClose }: { type: PersonnelDocumentType | null; onC
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || name.trim().length < 2 || !daysOk}>
             {translate('Kaydet')}
           </Button>
