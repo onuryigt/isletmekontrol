@@ -21,9 +21,11 @@ const kindLabel = (kind: string, tr: Say) => kind === 'Bireysel' ? tr('Bireysel'
 const kindValue = (text: string, tr: Say) => ['Bireysel', 'Kurumsal'].find(k => kindLabel(k, tr).toLocaleLowerCase() === text.trim().toLocaleLowerCase()) ?? text;
 /** Telefon başka adla kayıtlıysa kayıtlı ad; başka hatada boş. */
 const takenName = (e: unknown) => (e instanceof ApiError && e.code === 'CUSTOMER_NAME_DIFFERENT' ? (e.details as { conflicts?: { name: string }[] } | undefined)?.conflicts?.[0]?.name ?? '' : '');
+/** Ülke kodu ve baştaki sıfır yazılsa da yazılmasa da aynı numara. */
+const tail = (phone: string) => phone.replace(/\D/g, '').slice(-10);
 const PAST = 5;
 /** Müşterinin geçmiş siparişleri; paket siparişi sepeti, notu ve ödeme türüyle yeniden açılır. */
-function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: (c: Customer) => void }) {
+export function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: (c: Customer) => void }) {
   const { t: tr } = useLanguage();
   const locale = useSharedLocale();
   const [open, setOpen] = useState(false);
@@ -60,7 +62,7 @@ function PastOrders({ api, c, onRepeat }: { api: Client; c: Customer; onRepeat: 
     </div>}
   </>;
 }
-export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, download }: { api: Client; zonesActive?: boolean; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
+export function AddressBook({ api, zonesActive, phone = '', autoPick, onPick, onRepeat, download }: { /** Arayanın tek adresi sorulmadan seçilir. */ autoPick?: boolean; api: Client; zonesActive?: boolean; phone?: string; onPick?: (c: Customer, a?: Address) => void; onRepeat?: (c: Customer) => void; download?: () => void }) {
   const { t: tr } = useLanguage();
   const labels = fieldLabels(tr);
   const [query, setQuery] = useState(phone);
@@ -69,6 +71,9 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
   const [neighborhood, setNeighborhood] = useState('');
   const [neighborhoods, setNeighborhoods] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
+  /** Yanıt gelene kadar değişebilir: kasiyer yeni kart açtıysa ya da teslim şeklini seçtiyse adres seçilmez. */
+  const auto = useRef(false);
+  auto.current = !!autoPick && !editing;
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [taken, setTaken] = useState('');
@@ -84,7 +89,12 @@ export function AddressBook({ api, zonesActive, phone = '', onPick, onRepeat, do
       // Hazır tipin çevirisi arandıysa o tipteki müşteriler de gelir.
       const kind = kindValue(q, tr);
       if (kind !== q) rows.push(...(await api.post<Customer[]>('/customers', { query: kind })).filter(c => c.kind === kind && !rows.some(r => r.id === c.id)));
-      if (seq.current === n) { setList(rows); setSearched(true); setError(''); }
+      if (seq.current !== n) return;
+      setList(rows); setSearched(true); setError('');
+      const [c] = rows;
+      // Son paketin gittiği adres artık yoksa kalan adres sorulmadan seçilmez.
+      const gone = c?.last?.ticket.orderType === 'DELIVERY' && c.last.addressId !== c.addresses[0]?.id;
+      if (auto.current && !gone && rows.length === 1 && c.addresses.length === 1 && tail(q) === tail(phone) && tail(c.phone) === tail(phone)) onPick?.(c, c.addresses[0]);
     } catch (e) { if (seq.current === n) setError(errorText(e)); }
   }
   useEffect(() => {
