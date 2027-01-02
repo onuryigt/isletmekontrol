@@ -50,6 +50,8 @@ export class CreatePromiseDto {
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 1000) note?: string | null;
   /** Sözün alındığı gün; boşsa bugün. */
   @IsOptional() @Matches(DAY_RE, DAY_MSG) givenOn?: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class PromiseListQueryDto {

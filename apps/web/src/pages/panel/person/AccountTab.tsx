@@ -242,7 +242,7 @@ function DepartDialog({ version, id, name, hiredOn, onClose }: { version?: strin
     if (!disabled) send();
   }
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{name}{t(': işten ayrılış')}</DialogTitle>
         <DialogContent>
@@ -278,7 +278,7 @@ function DepartDialog({ version, id, name, hiredOn, onClose }: { version?: strin
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color="error" disabled={disabled}>
             {t('Ayrılışı kaydet')}
           </Button>
@@ -298,7 +298,7 @@ function RehireDialog({ version, id, name, hiredOn, onClose }: { version?: strin
   const disabled = stale || save.isPending || (mode === 'new' && (!newHiredOn || future));
   const send = () => save.mutate(undefined, { onSuccess: onClose });
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{name}{t(': yeniden işe al')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} onRetry={retryIfBusy(save.error, () => !disabled && send())} />
@@ -324,7 +324,7 @@ function RehireDialog({ version, id, name, hiredOn, onClose }: { version?: strin
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={disabled} onClick={send}>
           {t('Yeniden işe al')}
         </Button>
@@ -355,7 +355,7 @@ function TransferDialog({ id, name, onClose }: { id: string; name: string; onClo
     });
   }
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={transfer.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('Hesap sahipliğini devret')}</DialogTitle>
         <DialogContent>
@@ -382,7 +382,7 @@ function TransferDialog({ id, name, onClose }: { id: string; name: string; onClo
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={transfer.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" color="error" disabled={transfer.isPending || !eligible || !roleId || !password || !sure}>
             {t('Sahipliği devret')}
           </Button>

@@ -354,7 +354,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
     const link = inviteLink(created.token);
     const share = typeof navigator !== 'undefined' && 'share' in navigator;
     return (
-      <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <Dialog open onClose={invite.isPending ? undefined : onClose} fullWidth maxWidth="sm">
         <DialogTitle>{t('Davet hazır')}</DialogTitle>
         <DialogContent>
           <Typography sx={{ mb: 2 }}>
@@ -387,7 +387,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
           >
             {copied ? t('Kopyalandı') : t('Kopyala')}
           </Button>
-          <Button variant="contained" onClick={onClose}>
+          <Button variant="contained" onClick={onClose} disabled={invite.isPending}>
             {t('Tamam')}
           </Button>
         </DialogActions>
@@ -396,7 +396,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={invite.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{t('Kişi davet et')}</DialogTitle>
         <DialogContent>
@@ -428,7 +428,7 @@ export function InviteDialog({ roles, onClose }: { roles: Role[]; onClose(): voi
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={invite.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={invite.isPending || isPendingInvitation(invite.error) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !roleId || unitsMissing || (pinAllowed && invitePinInvalid(posPin))}>
             {t('Davet oluştur')}
           </Button>
@@ -480,13 +480,13 @@ function PanelMemberDialog({ member, roles, changeRole = true, onClose }: { memb
   };
   if (save.data?.pinRemoved) {
     return (
-      <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
         <DialogTitle>{member.user.fullName}</DialogTitle>
         <DialogContent>
           <Alert severity="info">{pinRemovedText(member.user.fullName)}</Alert>
         </DialogContent>
         <DialogActions>
-          <Button variant="contained" onClick={onClose} sx={{ minHeight: 48 }}>
+          <Button variant="contained" onClick={onClose} sx={{ minHeight: 48 }} disabled={save.isPending}>
             {t('Tamam')}
           </Button>
         </DialogActions>
@@ -494,7 +494,7 @@ function PanelMemberDialog({ member, roles, changeRole = true, onClose }: { memb
     );
   }
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{member.user.fullName}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} onRetry={disabled ? undefined : retryIfBusy(save.error, submit)} />
@@ -521,7 +521,7 @@ function PanelMemberDialog({ member, roles, changeRole = true, onClose }: { memb
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={disabled} onClick={submit}>
           {t('Kaydet')}
         </Button>

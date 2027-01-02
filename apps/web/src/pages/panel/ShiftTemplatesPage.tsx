@@ -514,7 +514,7 @@ export function ApplyTemplateDialog({
 
   if (done?.target === 'draft') {
     return (
-      <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <Dialog open onClose={apply.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
         <DialogTitle>{copying ? translate('Hafta taslağa kopyalandı') : translate('Şablon taslağa yazıldı')}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5}>
@@ -525,7 +525,7 @@ export function ApplyTemplateDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button variant="contained" onClick={onClose}>
+          <Button variant="contained" onClick={onClose} disabled={apply.isPending}>
             {translate('Taslakları göster')}
           </Button>
         </DialogActions>
@@ -535,13 +535,13 @@ export function ApplyTemplateDialog({
 
   if (done) {
     return (
-      <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <Dialog open onClose={apply.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
         <DialogTitle>{copying ? translate('Hafta kopyalandı') : translate('Şablon uygulandı')}</DialogTitle>
         <DialogContent>
           <Typography>{appliedText(done)}</Typography>
         </DialogContent>
         <DialogActions>
-          <Button variant="contained" onClick={onClose}>
+          <Button variant="contained" onClick={onClose} disabled={apply.isPending}>
             {translate('Tamam')}
           </Button>
         </DialogActions>
@@ -554,7 +554,7 @@ export function ApplyTemplateDialog({
   const userKeptOnly = (e: ShiftTemplatePlan['existing'][number]) => e.action === 'REMOVE' || e.protectedReason === 'Korunmasını seçtiniz.';
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={apply.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>
         {copying ? translate('{kaynak} haftasını kopyala · {hedef} haftasına', { kaynak: fmtDate(copyFrom!), hedef: fmtDate(weekStart) }) : translate('Şablondan oluştur · {hafta} haftası', { hafta: fmtDate(weekStart) })}
       </DialogTitle>
@@ -661,7 +661,7 @@ export function ApplyTemplateDialog({
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={apply.isPending}>{translate('Vazgeç')}</Button>
         <Button
           variant="contained"
           color={plan?.needsConfirmation && !toDraft ? 'warning' : 'primary'}

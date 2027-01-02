@@ -554,6 +554,7 @@ export const AUDIT_ACTIONS = {
   'ack_document_type.created': 'Belge türü eklendi',
   'ack_document_type.archived': 'Belge türü kaldırıldı',
   // Görevler (43. aşama)
+  'task.created': 'Görev verildi',
   'task.approved': 'Görev merkezce onaylandı',
   'task.returned': 'Görev merkezden şubeye geri gönderildi',
   'task.approval_changed': 'Görevin merkez onayı koşulu değişti',

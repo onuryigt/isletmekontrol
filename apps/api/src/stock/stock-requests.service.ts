@@ -19,6 +19,7 @@ import { Prisma } from '@prisma/client';
 import { Access } from '../access/access';
 import type { PermissionKey } from '../access/permissions';
 import { audit } from '../audit/audit';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { BARCODE_ORDER } from '../db/barcodes';
 import { zonedInstant } from '../common/clock';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -239,7 +240,17 @@ export class StockRequestsService {
   async create(access: Access, dto: CreateRequestDto) {
     requireAny(access, REQUESTERS);
     const lang = await requestLanguage();
-    return this.db.run(access, async (tx) => {
+    // Kural onayı isteğin içeriği değildir: onaydan sonra gelen tekrar da aynı istektir.
+    const request = requestKey(access, ['stock-request'], { ...dto, confirmRules: undefined } as CreateRequestDto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
+      if (request) {
+        await coveredWarehouse(tx, access, dto.warehouseId, REQUESTERS, { active: true });
+        if (await seenRequest(tx, access, request)) {
+          const old = await tx.stockProductRequest.findUnique({ where: { id: request.id }, select: { status: true } });
+          if (!old || old.status === 'CANCELLED') requestReused();
+          return { ...(await this.detailIn(tx, access, request.id)), duplicate: true };
+        }
+      }
       const { warehouse, branch, supply, lines, sides, order } = await this.draft(tx, access, dto);
       refuseOrder(lang, order.violations, dto.confirmRules, seesOrderCost(access, sides));
       const name = await actorName(tx, access);
@@ -248,6 +259,7 @@ export class StockRequestsService {
       const documentNo = await nextRequestNo(tx, today);
       const r = await tx.stockProductRequest.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           documentNo,
           businessId: warehouse.businessId,
@@ -264,9 +276,9 @@ export class StockRequestsService {
         },
       });
       await tx.stockProductRequestLine.createMany({ data: lines.map((l) => ({ ...l, accountId: access.accountId, requestId: r.id })) });
-      await audit(tx, access, { action: 'stock.request_created', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo, from: `${branch.name} / ${warehouse.name}`, supply: supply.name, lineCount: lines.length, ...(order.violations.length ? { ruleWarnings: order.violations.map((v) => v.code) } : {}) } });
+      await audit(tx, access, { action: 'stock.request_created', entityType: 'STOCK_PRODUCT_REQUEST', entityId: r.id, meta: { documentNo, from: `${branch.name} / ${warehouse.name}`, supply: supply.name, lineCount: lines.length, ...(order.violations.length ? { ruleWarnings: order.violations.map((v) => v.code) } : {}) }, request });
       return this.detailIn(tx, access, r.id);
-    });
+    }));
   }
 
   private async load(tx: Tx, id: string, lock = false) {

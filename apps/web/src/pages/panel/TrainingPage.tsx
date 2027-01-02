@@ -187,7 +187,7 @@ function CreateCourseDialog({ onClose }: { onClose(): void }) {
     create.mutate({ title: title.trim(), category: category.trim() }, { onSuccess: (r) => navigate(`${TRAINING_PATH}/${r.id}`) });
   }
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth component="form" onSubmit={submit}>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="xs" fullWidth component="form" onSubmit={submit}>
       <DialogTitle>{translate('Yeni kurs')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -200,7 +200,7 @@ function CreateCourseDialog({ onClose }: { onClose(): void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={create.isPending || title.trim().length < 3}>
           {translate('Oluştur')}
         </Button>

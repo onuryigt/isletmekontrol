@@ -81,7 +81,7 @@ function BulkDialog({ action, members: chosen, roles, onClose, onDone }: { actio
     const skipped = r.items.filter((i) => i.result === 'SKIPPED');
     const pins = r.items.filter((i) => i.pinRemoved);
     return (
-      <Dialog open onClose={onDone} maxWidth="sm" fullWidth aria-labelledby="toplu-kisi-baslik">
+      <Dialog open onClose={save.isPending ? undefined : onDone} maxWidth="sm" fullWidth aria-labelledby="toplu-kisi-baslik">
         <DialogTitle id="toplu-kisi-baslik">{title}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5}>
@@ -101,7 +101,7 @@ function BulkDialog({ action, members: chosen, roles, onClose, onDone }: { actio
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button variant="contained" onClick={onDone}>
+          <Button variant="contained" onClick={onDone} disabled={save.isPending}>
             {t('Tamam')}
           </Button>
         </DialogActions>

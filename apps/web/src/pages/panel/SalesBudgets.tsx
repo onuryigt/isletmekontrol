@@ -191,7 +191,7 @@ function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number;
 
   const total = (parseBudgetInputs(values) ?? []).reduce((a, b) => a + b, 0);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="md">
       <DialogTitle>
         {translate('{sube}: {year} ciro bütçesi', { sube: row.branchName, year })}
       </DialogTitle>
@@ -253,7 +253,7 @@ function BudgetDialog({ row, year, onClose }: { row: BudgetBranch; year: number;
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button type="submit" form="budget-form" variant="contained" disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>

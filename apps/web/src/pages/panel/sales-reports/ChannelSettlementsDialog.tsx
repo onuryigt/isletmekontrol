@@ -90,7 +90,7 @@ export function ChannelSettlementsDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" aria-labelledby="settlement-title">
+    <Dialog open={open} onClose={create.isPending || remove.isPending ? undefined : onClose} fullWidth maxWidth="md" aria-labelledby="settlement-title">
       <DialogTitle id="settlement-title">{translate('Platform hakedişleri')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -152,7 +152,7 @@ export function ChannelSettlementsDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={create.isPending || remove.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
     </Dialog>
   );

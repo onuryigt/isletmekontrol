@@ -63,6 +63,7 @@ import {
   REQUEST_INVALIDATE,
   REQUEST_STATUS_COLOR,
   REQUEST_STATUS_LABEL,
+  REQUEST_API,
   requestApi,
   type RequestDetail,
   type RequestLineInput,
@@ -193,9 +194,12 @@ function RequestDialog({ scope, editing, aware, onClose, onSaved }: { scope: Sto
   const products = useMemo(() => catalog.data?.items ?? [], [catalog.data]);
   const lookups = useMemo(() => products.map(asLookup), [products]);
   const units = catalog.data?.units ?? [];
+  /** Gönderilen isteğin kimliği taslakla saklanır: yenilenen sayfa aynı isteği sürdürür. */
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const safe = useSafePost({ onHold: setRequestId });
   const save = useAccountMutation(
     (api, body: { warehouseId: string; supplyWarehouseId: string; neededDate?: string; note?: string; lines: RequestLineInput[]; confirmRules?: boolean }) =>
-      editing ? requestApi.update(api, editing.id, { neededDate: body.neededDate, note: body.note, lines: body.lines, ...(body.confirmRules === undefined ? {} : { confirmRules: body.confirmRules }) }) : requestApi.create(api, body),
+      editing ? requestApi.update(api, editing.id, { neededDate: body.neededDate, note: body.note, lines: body.lines, ...(body.confirmRules === undefined ? {} : { confirmRules: body.confirmRules }) }) : requestApi.create(safe, api, body),
     REQUEST_INVALIDATE,
   );
   const setLine = (key: number, patch: Partial<LineDraft>) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -210,6 +214,13 @@ function RequestDialog({ scope, editing, aware, onClose, onSaved }: { scope: Sto
     form: editing ? null : 'urun-talebi',
     value: filled.length || note.trim() ? { warehouseId, supplyId, neededDate, note, lines } : null,
     save,
+    request: {
+      id: requestId,
+      resume: (id) => {
+        safe.resume(REQUEST_API, id);
+        setRequestId(id);
+      },
+    },
     usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),
     restore: (v) => {
       setWarehouseId(v.warehouseId);

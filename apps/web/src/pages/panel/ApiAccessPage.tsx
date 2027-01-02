@@ -472,7 +472,7 @@ function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClo
   const createOnce = useOnce(create);
   const ready = name.trim().length >= 2 && (allBranches || picked.length > 0) && limitValue !== 'invalid' && (!dataGroups || dataGroups.length > 0);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Anahtar oluştur')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={create.error} />
@@ -518,7 +518,7 @@ function CreateKeyDialog({ list, onClose, onCreated }: { list: ApiKeyList; onClo
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ready || create.isPending} onClick={() => createOnce(undefined, onCreated)}>
           {translate('Oluştur')}
         </Button>
@@ -558,7 +558,7 @@ function EditKeyDialog({ list, apiKey, onClose }: { list?: ApiKeyList; apiKey: D
     KEY_QUERIES,
   );
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{translate('Anahtarı düzenle')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
@@ -573,7 +573,7 @@ function EditKeyDialog({ list, apiKey, onClose }: { list?: ApiKeyList; apiKey: D
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={name.trim().length < 2 || limitValue === 'invalid' || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: onClose })}>
           {translate('Kaydet')}
         </Button>

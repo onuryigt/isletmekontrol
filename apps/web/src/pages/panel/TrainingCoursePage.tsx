@@ -372,7 +372,7 @@ function LessonDialog({ courseId, onClose }: { courseId: string; onClose(): void
     add.mutate(undefined, { onSuccess: onClose });
   }
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
+    <Dialog open onClose={add.isPending ? undefined : onClose} maxWidth="sm" fullWidth component="form" onSubmit={submit}>
       <DialogTitle>{t('Ders ekle')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -392,7 +392,7 @@ function LessonDialog({ courseId, onClose }: { courseId: string; onClose(): void
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={add.isPending}>{t('Vazgeç')}</Button>
         <Button type="submit" variant="contained" disabled={add.isPending}>
           {t('Ekle')}
         </Button>

@@ -3161,5 +3161,6 @@ const dict: Dictionary = {
   "Çıkışınız alındı: {saat}": "Chiqishingiz qayd etildi: {saat}",
   "Vardiyanız {aralik}": "Smenangiz {aralik}",
   "Yeniden giriş yap": "Qayta kirish",
+  "Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.": "Server oʻz vaqtida javob bermadi. Amal bajarilgan boʻlishi mumkin; qayta urinishdan oldin roʻyxatni tekshiring.",
 };
 export default dict;

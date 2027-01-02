@@ -546,7 +546,7 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
         )}
       </DialogActions>
 
-      <Dialog open={!!pendingWarnings} onClose={() => setPendingWarnings(null)} maxWidth="xs" fullWidth>
+      <Dialog open={!!pendingWarnings} onClose={save.isPending ? undefined : () => setPendingWarnings(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{translate('Yine de gönderilsin mi?')}</DialogTitle>
         <DialogContent>
           {(pendingWarnings ?? []).map((w) => (
@@ -557,35 +557,35 @@ function FormBody({ form, onClose }: { form: ClosingForm; onClose(): void }) {
           <DialogContentText>{translate('Satışlar tamamlanmadan gönderilen kapanışta fark çıkabilir.')}</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setPendingWarnings(null)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setPendingWarnings(null)} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button variant="contained" onClick={() => run({ submit: true, acknowledgeWarnings: true })} disabled={save.isPending}>
             {translate('Yine de gönder')}
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog open={staleReason !== null} onClose={() => setStaleReason(null)} maxWidth="xs" fullWidth>
+      <Dialog open={staleReason !== null} onClose={approve.isPending ? undefined : () => setStaleReason(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{translate('Satış verisi güncel değil')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>{approve.error instanceof ApiError ? approve.error.message : translate('Yine de onaylamak için gerekçe yazın.')}</DialogContentText>
           <TextField label={translate('Gerekçe')} value={staleReason ?? ''} onChange={(e) => setStaleReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setStaleReason(null)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setStaleReason(null)} disabled={approve.isPending}>{translate('Vazgeç')}</Button>
           <Button variant="contained" disabled={(staleReason ?? '').trim().length < 3 || approve.isPending} onClick={() => runApprove({ overrideStale: true, reason: (staleReason ?? '').trim() })}>
             {translate('Yine de onayla')}
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog open={reopenReason !== null} onClose={() => setReopenReason(null)} maxWidth="xs" fullWidth>
+      <Dialog open={reopenReason !== null} onClose={reopen.isPending ? undefined : () => setReopenReason(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{translate('Kapanış yeniden açılsın mı?')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>{translate('Kapanış düzeltilebilir duruma döner; giren kişiye bildirim gider.')}</DialogContentText>
           <TextField label={translate('Neden')} value={reopenReason ?? ''} onChange={(e) => setReopenReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setReopenReason(null)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setReopenReason(null)} disabled={reopen.isPending}>{translate('Vazgeç')}</Button>
           <Button
             variant="contained"
             disabled={(reopenReason ?? '').trim().length < 3 || reopen.isPending}

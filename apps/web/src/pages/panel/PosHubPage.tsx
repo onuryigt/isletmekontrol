@@ -375,7 +375,7 @@ function PauseDialog({ source, onClose }: { source: PosSource; onClose(): void }
   const [reason, setReason] = useState('');
   const pause = useAccountMutation<void>((a) => a.post(`/pos-hub/sources/${source.id}/pause`, { reason: reason.trim() || undefined }), HUB_KEYS);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={pause.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{source.kind === 'PULL' ? translate('Çekme durdurulsun mu?') : translate('Kaynak duraklatılsın mı?')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={pause.error} />
@@ -394,7 +394,7 @@ function PauseDialog({ source, onClose }: { source: PosSource; onClose(): void }
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={pause.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={() => pause.mutate(undefined, { onSuccess: onClose })} disabled={pause.isPending}>
           {source.kind === 'PULL' ? translate('Durdur') : translate('Duraklat')}
         </Button>
@@ -426,7 +426,7 @@ function SourceSettingsDialog({ source, onClose }: { source: PosSource; onClose(
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Kaynak ayarları')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
@@ -492,7 +492,7 @@ function SourceSettingsDialog({ source, onClose }: { source: PosSource; onClose(
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={!name.trim() || tol === null || tol < 0 || tol > 1000 || downInvalid || save.isPending}>
           {translate('Kaydet')}
         </Button>
@@ -551,7 +551,7 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
   );
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Kasa bağla')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -633,7 +633,7 @@ function ConnectDialog({ adapters, businesses, branches, onClose, setupBranch }:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="outlined" onClick={() => test.mutate()} disabled={!ready || test.isPending || create.isPending}>
           {test.isPending ? translate('Deneniyor…') : translate('Bağlantıyı dene')}
         </Button>
@@ -869,7 +869,7 @@ function CategoriesDialog({ businessId, onClose }: { businessId: string; onClose
   const rename = useAccountMutation<{ id: string; name: string }>((a, v) => a.patch(`/pos-hub/categories/${v.id}`, { name: v.name }), refresh);
 
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={create.isPending || archive.isPending || rename.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{translate('Kategoriler')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -922,7 +922,7 @@ function CategoriesDialog({ businessId, onClose }: { businessId: string; onClose
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={create.isPending || archive.isPending || rename.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
       <ConfirmDialog
         open={!!archiving}
@@ -1220,7 +1220,7 @@ function DayCloseDialog({ sources, branches, defaultBranch, defaultDay, onClose 
   const result = save.data;
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Z raporu gir')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
@@ -1265,12 +1265,12 @@ function DayCloseDialog({ sources, branches, defaultBranch, defaultDay, onClose 
       </DialogContent>
       <DialogActions>
         {result ? (
-          <Button variant="contained" onClick={onClose}>
+          <Button variant="contained" onClick={onClose} disabled={save.isPending}>
             {translate('Kapat')}
           </Button>
         ) : (
           <>
-            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
             <Button variant="contained" onClick={() => save.mutate()} disabled={!valid || save.isPending}>
               {translate('Kaydet ve karşılaştır')}
             </Button>

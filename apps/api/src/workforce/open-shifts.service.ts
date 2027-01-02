@@ -4,6 +4,7 @@ import { t } from '../i18n/dictionary';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { lockRow } from '../db/row-lock';
 import { formatShiftRange } from '../notifications/format';
@@ -114,13 +115,21 @@ export class OpenShiftsService {
   async create(access: Access, dto: CreateOpenShiftDto) {
     const { start, end } = parseShiftTimes(dto.startsAt, dto.endsAt);
     const now = Date.now();
-    if (start.getTime() <= now) throw new BadRequestException('Açık vardiya ileri bir saat için yayınlanabilir.');
-    if (start.getTime() > now + MAX_AHEAD_DAYS * DAY) throw new BadRequestException(tmsg('En fazla {gun} gün sonrası için yayınlanabilir.', { gun: MAX_AHEAD_DAYS }));
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['open-shift'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       if (!access.coversBranch('SHIFT_MANAGE', branch)) throw new ForbiddenException('Bu şubenin vardiyasını planlama yetkiniz yok.');
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.openShift.findUnique({ where: { id: request.id }, include: OPEN_SHIFT_INCLUDE });
+        if (!old || old.status === 'CANCELLED') requestReused();
+        return { ...(await this.managerView(tx, old as OpenShiftRow, now)), duplicate: true };
+      }
+      // Tekrar, vardiya başladıktan sonra da gelebilir: saat yalnız yeni kayıtta denetlenir.
+      if (start.getTime() <= now) throw new BadRequestException('Açık vardiya ileri bir saat için yayınlanabilir.');
+      if (start.getTime() > now + MAX_AHEAD_DAYS * DAY) throw new BadRequestException(tmsg('En fazla {gun} gün sonrası için yayınlanabilir.', { gun: MAX_AHEAD_DAYS }));
       const row = await tx.openShift.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           branchId: branch.id,
           startsAt: start,
@@ -146,9 +155,10 @@ export class OpenShiftsService {
         entityType: 'OpenShift',
         entityId: row.id,
         meta: { branch: branch.name, startsAt: start.toISOString(), endsAt: end.toISOString() },
+        request,
       });
       return this.managerView(tx, row as OpenShiftRow, Date.now());
-    });
+    }));
   }
 
   async list(access: Access, q: OpenShiftQueryDto) {

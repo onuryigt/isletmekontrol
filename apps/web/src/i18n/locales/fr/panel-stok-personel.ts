@@ -3351,6 +3351,7 @@ const dict: Dictionary = {
   'Stok raporları': 'Rapports de stock',
   'Stok şimdi düşmez; sevkiyat listede "Hazırlanıyor" durur ve gönderince düşer.': 'Le stock n’est pas déduit maintenant ; l’expédition reste « En préparation » dans la liste et est déduite à l’envoi.',
   'Sunucu adresini yapıştırıp "Continue" düğmesine basın.': 'Collez l\'adresse du serveur et appuyez sur « Continue ».',
+  'Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.': 'Le serveur n’a pas répondu à temps. L’opération a peut-être été effectuée ; vérifiez la liste avant de réessayer.',
   'Sürdür': 'Reprendre',
   'Süre 1 ile 36 ay arasında olmalı.': 'La durée doit être comprise entre 1 et 36 mois.',
   'Süre, son {gun} günde bu işletmenin aldığı yanıtların ortancasıdır. Fiyat, sağlayıcının 1 milyon birim için liste fiyatıdır.': 'Le temps est la médiane des réponses reçues par cet établissement ces {gun} derniers jours. Le prix est le tarif du fournisseur pour 1 million d’unités.',

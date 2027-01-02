@@ -152,7 +152,7 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending || remove.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{row.branchName}{translate(': ciro hedefi')}</DialogTitle>
       <DialogContent>
         <Box component="form" id="target-form" onSubmit={submit} noValidate>
@@ -280,7 +280,7 @@ function TargetDialog({ row, onClose }: { row: BranchSalesTarget; onClose(): voi
             {translate('Hedefi kaldır')}
           </Button>
         )}
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending || remove.isPending}>{translate('Vazgeç')}</Button>
         <Button type="submit" form="target-form" variant="contained" disabled={save.isPending}>
           {translate('Kaydet')}
         </Button>

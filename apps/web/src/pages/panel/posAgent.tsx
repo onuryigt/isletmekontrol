@@ -238,7 +238,7 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
 
   if (result) {
     return (
-      <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
         <DialogTitle>{t('Yapılandırma hazır')}</DialogTitle>
         <DialogContent>
           <Alert severity="warning" sx={{ mb: 2 }}>
@@ -252,7 +252,7 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Kapat')}</Button>
+          <Button onClick={onClose} disabled={run.isPending}>{t('Kapat')}</Button>
           <Button variant="contained" onClick={saveConfig}>
             {t('Yapılandırmayı indir')}
           </Button>
@@ -262,7 +262,7 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
   }
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Yerel ajan kur')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={run.error} />
@@ -345,7 +345,7 @@ function AgentSetupDialog({ sources, businesses, branches, onClose }: { sources:
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={() => run.mutate()} disabled={!ready || run.isPending}>
           {t('Yapılandırma üret')}
         </Button>

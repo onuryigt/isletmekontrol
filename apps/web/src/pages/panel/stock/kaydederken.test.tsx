@@ -2,13 +2,14 @@
 import { onlineManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { gate, reply, type Route } from '../../../test/fakeApi';
+import { WRITE_TIMEOUT_MS } from '../../../lib/writeTimeout';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, signedIn, stockAccess } from './fixtures';
 
-afterEach(() => onlineManager.setOnline(true));
+afterEach(() => { onlineManager.setOnline(true); vi.useRealTimers(); });
 
 async function fill(create: Route, more: Record<string, Route> = {}) {
   const user = userEvent.setup({ delay: null });
@@ -62,4 +63,15 @@ it('yanıtı kaybolan kayıttan sonra arkadaki liste yenilenir; hiç gitmeyen ka
   await user.click(save);
   await within(dialog).findByText(/Yanıt yok/);
   await waitFor(() => expect(reads()).toBeGreaterThan(before));
+});
+
+it('sunucu hiç yanıt vermezse süre dolunca kilit açılır, yazılanlar durur', async () => {
+  const { dialog, save } = await fill(() => new Promise(() => undefined));
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+  await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(save);
+  expect(within(dialog).getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
+  await vi.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS);
+  expect(await within(dialog).findByRole('alert')).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: 'Vazgeç' })).toBeEnabled();
+  expect(within(dialog).getByRole('textbox', { name: /Birim adı/ })).toHaveValue('Kasa');
 });

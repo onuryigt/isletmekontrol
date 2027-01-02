@@ -11,6 +11,7 @@ import { StatusBadge } from '../../../components/ui';
 import { fmtDate, fmtMoney } from '../../../lib/format';
 import type { PartyDetail } from '../../../lib/ledger';
 import { parseKurus, PROMISE_BADGE, type PaymentPromise, type Side, usePartyPromises, useRelMutation } from '../../../lib/partyRelations';
+import { useSafePost } from '../../../lib/safePost';
 import { DayField } from './common';
 import { CancelDialog } from './PartyPlansTab';
 import { t } from '../../../i18n';
@@ -24,7 +25,8 @@ function PromiseDialog({ p, today, onClose }: { p: PartyDetail; today: string; o
   const [by, setBy] = useState(p.contactName ?? '');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const save = useRelMutation((api, body: object) => api.post<PaymentPromise>(`/finance/parties/${p.id}/payment-promises`, body));
+  const safe = useSafePost();
+  const save = useRelMutation((api, body: object) => safe.post<PaymentPromise>(api, `/finance/parties/${p.id}/payment-promises`, body));
   const submit = () => {
     const kurus = parseKurus(amount);
     if (!date) return setError(t('Söz gününü girin.'));

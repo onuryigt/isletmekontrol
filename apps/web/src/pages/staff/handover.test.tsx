@@ -77,9 +77,10 @@ describe('vardiya devri', () => {
   });
 
   it('yönetici devir işinden görev verir: kişi seçmeden gitmez, iş listeden düşer, onay ekranda kalır', async () => {
+    let lost = true;
     let left = true;
     const { api } = open({ ...signedInRoutes(ownerAccess()), 'GET /shift-handovers': () => page(left ? {} : { open: [] }), [`GET /branches/${B1}/staff`]: [{ membershipId: 'm1', fullName: 'Selim Kaya', roleName: 'Garson' }],
-      'POST /tasks': { id: 't1' }, 'POST /shift-handovers/items/i1/done': () => { left = false; return row(); } }, '/panel/vardiya-devri');
+      'POST /tasks': () => (lost ? reply(504, {}) : { id: 't1' }), 'POST /shift-handovers/items/i1/done': () => { left = false; return row(); } }, '/panel/vardiya-devri');
     await userEvent.click(await screen.findByRole('button', { name: 'Görev ver: Köfte sipariş edilecek' }));
     const box = within(await screen.findByRole('dialog', { name: 'Görev ver' }));
     expect(box.getByRole('textbox', { name: /Başlık/ })).toHaveValue('Köfte sipariş edilecek');
@@ -87,8 +88,14 @@ describe('vardiya devri', () => {
     await userEvent.click(box.getByRole('combobox', { name: 'Kime' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Selim Kaya · Garson' }));
     await userEvent.click(box.getByRole('button', { name: 'Görevi ver' }));
+    // Yanıt kayboldu: aynı istek kimliğiyle yeniden gider, ikinci görev açılmaz.
+    expect(await box.findByText(/ikinci kayıt açılmaz/)).toBeInTheDocument();
+    lost = false;
+    await userEvent.click(box.getByRole('button', { name: 'Görevi ver' }));
     expect(await box.findByText('Görev açıldı.')).toBeInTheDocument();
-    expect(api.find('POST', '/tasks').map((c) => c.body)).toEqual([expect.objectContaining({ branchId: B1, title: 'Köfte sipariş edilecek', urgent: true, targetKind: 'PERSON', assignees: [{ membershipId: 'm1', notify: true }], description: expect.stringContaining('Aylin') })]);
+    const sent = api.find('POST', '/tasks').map((c) => c.body as { clientRequestId: string });
+    expect(sent[1].clientRequestId).toBe(sent[0].clientRequestId);
+    expect(sent.slice(1)).toEqual([expect.objectContaining({ branchId: B1, title: 'Köfte sipariş edilecek', urgent: true, targetKind: 'PERSON', assignees: [{ membershipId: 'm1', notify: true }], description: expect.stringContaining('Aylin') })]);
     expect(await screen.findByText('Önceki vardiyalardan kalan iş yok.')).toBeInTheDocument();
     expect(box.getByText('Görev açıldı.')).toBeInTheDocument();
   });

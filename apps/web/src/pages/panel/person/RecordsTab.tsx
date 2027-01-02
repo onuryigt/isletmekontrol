@@ -155,7 +155,7 @@ function RecordDialog({ membershipId, record, personName, onClose }: { membershi
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{record ? t('Kaydı düzenle') : t('{kisi} için kayıt ekle', { kisi: personName })}</DialogTitle>
         <DialogContent>
@@ -192,7 +192,7 @@ function RecordDialog({ membershipId, record, personName, onClose }: { membershi
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || title.trim().length < 2 || !occurredOn}>
             {t('Kaydet')}
           </Button>

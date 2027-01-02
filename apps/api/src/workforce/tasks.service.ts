@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { changed } from '../audit/changes';
 import { BonusService } from '../bonus/bonus.service';
 import { PrismaService, Tx } from '../db/prisma.service';
@@ -315,11 +316,18 @@ export class TasksService {
     opts: { urgentShortcut?: boolean; link?: { before: (tx: Tx) => Promise<void>; after: (tx: Tx, task: { id: string; title: string }) => Promise<void> } } = {},
     now = new Date(),
   ) {
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, opts.urgentShortcut ? ['task', 'urgent'] : ['task'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       await opts.link?.before(tx);
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       assertCoversBranch(access, 'TASK_MANAGE', branch, tmsg('Bu şubeye görev verme yetkiniz yok.'));
       if (dto.approvalRequired && !isTaskHq(access, branch)) throw hqOnly('Merkez onayını yalnız işletme ya da hesap düzeyindeki görev yöneticisi isteyebilir.');
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.task.findUnique({ where: { id: request.id }, include: TASK_INCLUDE });
+        if (!old) requestReused();
+        const [view] = await this.view(tx, access, [old], await workplacesOf(tx, access.membershipId));
+        return { ...view, createdCount: old.groupId ? await tx.task.count({ where: { groupId: old.groupId } }) : 1, duplicate: true };
+      }
       const people = await branchPeople(tx, branch.id);
       const target = await resolveTarget(tx, branch.id, dto, people);
       const template = dto.templateId ? await tx.taskTemplate.findUnique({ where: { id: dto.templateId } }) : null;
@@ -338,6 +346,8 @@ export class TasksService {
         created.push(
           await tx.task.create({
             data: {
+              // Birden çok kişide ilk görev isteğin kimliğini alır; ötekiler aynı gruptadır.
+              id: created.length ? undefined : request?.id,
               accountId: access.accountId,
               branchId: branch.id,
               assigneeId,
@@ -361,10 +371,11 @@ export class TasksService {
         );
       }
       await this.notifyCreated(tx, access, created, people, target.silentIds);
+      await audit(tx, access, { action: 'task.created', entityType: 'TASK', entityId: created[0].id, meta: { title: dto.title, branchId: branch.id, branchName: branch.name, count: created.length }, request });
       await opts.link?.after(tx, created[0]);
       const [view] = await this.view(tx, access, [created[0]], await workplacesOf(tx, access.membershipId));
       return { ...view, createdCount: created.length };
-    });
+    }));
   }
 
   /**

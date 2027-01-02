@@ -406,7 +406,7 @@ function BulkDialog({ tab, decision, items, onClose }: { tab: ApprovalTab; decis
   const m = useAccountMutation((api) => api.post<ApprovalBulkResult>('/approvals/bulk', { tab, ids: items.map((i) => i.id), decision, note: note.trim() || undefined }), APPROVAL_KEYS);
   const name = (id: string) => items.find((i) => i.id === id)?.personName ?? '';
   return (
-    <Dialog open onClose={() => onClose(!!result)} maxWidth="sm" fullWidth>
+    <Dialog open onClose={m.isPending ? undefined : () => onClose(!!result)} maxWidth="sm" fullWidth>
       <DialogTitle>{approve ? translate('{n} talebi onayla', { n: items.length }) : translate('{n} talebi reddet', { n: items.length })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={m.error} />
@@ -452,7 +452,7 @@ function BulkDialog({ tab, decision, items, onClose }: { tab: ApprovalTab; decis
           <Button onClick={() => onClose(true)}>{translate('Kapat')}</Button>
         ) : (
           <>
-            <Button onClick={() => onClose(false)}>{translate('Vazgeç')}</Button>
+            <Button onClick={() => onClose(false)} disabled={m.isPending}>{translate('Vazgeç')}</Button>
             <Button variant="contained" color={approve ? 'primary' : 'error'} disabled={m.isPending || (noteRequired && note.trim().length < 3)} onClick={() => m.mutate(undefined, { onSuccess: (r) => setResult(r) })}>
               {approve ? translate('Hepsini onayla') : translate('Hepsini reddet')}
             </Button>

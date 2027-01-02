@@ -138,6 +138,7 @@ describe('ürün talepleri listesi', () => {
 
 describe('yeni ürün talebi', () => {
   it('ürün okutulup miktar girilince doğru gövdeyle gönderilir', async () => {
+    let lost = true;
     const user = userEvent.setup({ delay: null });
     const { api } = renderPage(`/?sube=${BRANCH_ID}`, {
       'GET /stock/product-requests': list([]),
@@ -151,7 +152,7 @@ describe('yeni ürün talebi', () => {
         ],
         units: [G, KG, ADET, KOLI].map(({ id, name, abbreviation, family }) => ({ id, name, abbreviation, family })),
       },
-      'POST /stock/product-requests': detail({ documentNo: 'TLP-0010' }),
+      'POST /stock/product-requests': () => (lost ? reply(504, {}) : detail({ documentNo: 'TLP-0010' })),
     });
     await screen.findByText('Bu aralıkta ürün talebi yok');
     await user.click(screen.getAllByRole('button', { name: 'Yeni talep' })[0]);
@@ -174,8 +175,15 @@ describe('yeni ürün talebi', () => {
     await user.type(within(dialog).getByLabelText('Not'), 'Hafta sonu için');
 
     await user.click(within(dialog).getByRole('button', { name: 'Talebi gönder' }));
-    await waitFor(() => expect(api.find('POST', '/stock/product-requests')).toHaveLength(1));
-    expect(api.find('POST', '/stock/product-requests')[0].body).toEqual({
+    // Yanıt kayboldu: aynı istek kimliğiyle yeniden gider, ikinci talep açılmaz.
+    expect(await within(dialog).findByText(/ikinci kayıt açılmaz/)).toBeInTheDocument();
+    lost = false;
+    await user.click(within(dialog).getByRole('button', { name: 'Talebi gönder' }));
+    await waitFor(() => expect(api.find('POST', '/stock/product-requests')).toHaveLength(2));
+    const [first, second] = api.find('POST', '/stock/product-requests').map((c) => c.body as { clientRequestId: string });
+    expect(second.clientRequestId).toBe(first.clientRequestId);
+    expect(second).toEqual({
+      clientRequestId: expect.any(String),
       warehouseId: WH_MAIN,
       supplyWarehouseId: WH_CENTER,
       note: 'Hafta sonu için',

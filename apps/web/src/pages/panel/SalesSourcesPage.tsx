@@ -338,7 +338,7 @@ function NewSourceDialog({ onClose, businesses, branches }: { onClose(): void; b
     ['sales-sources'],
   );
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{translate('Yeni satış kaynağı')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={create.error} />
@@ -373,7 +373,7 @@ function NewSourceDialog({ onClose, businesses, branches }: { onClose(): void; b
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!name.trim() || !businessId || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: onClose })}>
           {translate('Ekle')}
         </Button>
@@ -432,7 +432,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
   const fields = mapping?.rowMode === 'ITEM' ? [...RECEIPT_FIELDS, ...ITEM_FIELDS] : RECEIPT_FIELDS;
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{source.name}{translate(': dosya yükle')}</DialogTitle>
       <DialogContent>
         {step === 'file' && (
@@ -576,7 +576,7 @@ function ImportDialog({ source, onClose }: { source: SalesSource; onClose(): voi
             </Button>
           </>
         )}
-        <Button onClick={onClose}>{step === 'done' ? translate('Kapat') : translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{step === 'done' ? translate('Kapat') : translate('Vazgeç')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -673,7 +673,7 @@ function HistoryDialog({ source, onClose }: { source: SalesSource; onClose(): vo
   const [undoing, setUndoing] = useState<SalesImportRecord | null>(null);
   const undo = useAccountMutation<string>((a, id) => a.post(`/sales-sources/imports/${id}/undo`), ['sales-imports', 'sales-sources', 'sales-summary', 'sales-list']);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={undo.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{source.name}{translate(': yükleme geçmişi')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={list.error} />
@@ -703,7 +703,7 @@ function HistoryDialog({ source, onClose }: { source: SalesSource; onClose(): vo
         </List>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={undo.isPending}>{translate('Kapat')}</Button>
       </DialogActions>
       <ConfirmDialog
         open={!!undoing}

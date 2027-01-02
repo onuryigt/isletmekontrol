@@ -5,6 +5,7 @@ import { Access } from '../../access/access';
 import type { PermissionKey } from '../../access/permissions';
 import { audit } from '../../audit/audit';
 import { PrismaService, Tx } from '../../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../../db/request-repeat';
 import { dayIn } from '../../workforce/dates';
 import { actorName, dbDate, requireAny } from '../finance-common';
 import { balanceEffect, InvoiceKind, sideOf } from '../ledger';
@@ -405,8 +406,14 @@ export class PartyRelationsService {
 
   createPromise(access: Access, partyId: string, dto: CreatePromiseDto) {
     requireAny(access, PARTY_WRITERS);
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['payment-promise', partyId], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const p = await this.party(tx, access, partyId, PARTY_WRITERS);
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = await tx.ledgerPaymentPromise.findUnique({ where: { id: request.id } });
+        if (!old || old.cancelledAt) requestReused();
+        return { ...(await this.promiseViews(tx, [old]))[0], duplicate: true };
+      }
       if (p.archivedAt) throw new BadRequestException('Arşivdeki karta söz kaydedilemez.');
       const side = this.sideFor(p, dto.side);
       const givenOn = dto.givenOn ?? this.today();
@@ -414,6 +421,7 @@ export class PartyRelationsService {
       const actor = await actorName(tx, access);
       const row = await tx.ledgerPaymentPromise.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           businessId: p.businessId,
           partyId: p.id,
@@ -432,9 +440,10 @@ export class PartyRelationsService {
         entityType: 'LEDGER_PAYMENT_PROMISE',
         entityId: row.id,
         meta: { partyId: p.id, partyName: p.name, side, amount: dto.amount, promiseDate: dto.promiseDate, promisedBy: row.promisedBy },
+        request,
       });
       return (await this.promiseViews(tx, [row]))[0];
-    });
+    }));
   }
 
   cancelPromise(access: Access, id: string, dto: CancelDto) {

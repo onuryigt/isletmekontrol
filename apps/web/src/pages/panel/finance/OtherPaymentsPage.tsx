@@ -324,14 +324,14 @@ export function OtherPaymentsPage() {
 
       {editing === 'new' && <PaymentDialog payment={null} branches={scope.branches} initialBranch={scope.branchId} onClose={() => setEditing(null)} />}
       {current && <PaymentDialog key={current.id} payment={current} branches={scope.branches} initialBranch={scope.branchId} onClose={() => setEditing(null)} />}
-      <Dialog open={!!rejecting} onClose={() => setRejecting(null)} maxWidth="xs" fullWidth>
+      <Dialog open={!!rejecting} onClose={decide.isPending ? undefined : () => setRejecting(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{t('Kayıt reddedilsin mi?')}</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ mb: 2 }}>{rejecting ? `${rejecting.description} (${fmtMoney(rejecting.amount)})` : ''}</DialogContentText>
           <TextField label={t('Gerekçe')} value={reason} onChange={(e) => setReason(e.target.value)} fullWidth multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRejecting(null)}>{t('Vazgeç')}</Button>
+          <Button onClick={() => setRejecting(null)} disabled={decide.isPending}>{t('Vazgeç')}</Button>
           <Button
             variant="contained"
             color="error"

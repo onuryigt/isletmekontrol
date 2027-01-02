@@ -114,6 +114,8 @@ export class CreateRequestDto extends RequestBodyDto {
   @IsUUID() warehouseId!: string;
   /** Malı verecek depo (merkez ya da başka depo). */
   @IsUUID() supplyWarehouseId!: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class ApproveLineDto {

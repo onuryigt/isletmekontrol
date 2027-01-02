@@ -27,7 +27,7 @@ export function BranchQuietDialog({ branch, onClose }: { branch: Branch; onClose
   const error = f?.enabled && !f.useOpenHours && f.start === f.end ? t('Başlangıç ve bitiş saati aynı olamaz.') : null;
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('{sube} · sessiz saatler', { sube: branch.name })}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={q.error} />
@@ -72,7 +72,7 @@ export function BranchQuietDialog({ branch, onClose }: { branch: Branch; onClose
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!f || !!error || noOpenHours || save.isPending} onClick={() => f && save.mutate(f, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>

@@ -484,7 +484,7 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, places, on
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{branch ? translate('Şubeyi düzenle') : translate('Yeni şube')}</DialogTitle>
         <DialogContent>
@@ -503,7 +503,7 @@ function BranchDialog({ branch, businesses, defaultBusinessId, owner, places, on
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {translate('Kaydet')}
           </Button>

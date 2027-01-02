@@ -3353,6 +3353,7 @@ const dict: Dictionary = {
   'Stok raporları': 'Отчёты по складу',
   'Stok şimdi düşmez; sevkiyat listede "Hazırlanıyor" durur ve gönderince düşer.': 'Остаток сейчас не списывается; отправка будет в списке со статусом «Готовится» и спишется при отправке.',
   'Sunucu adresini yapıştırıp "Continue" düğmesine basın.': 'Вставьте адрес сервера и нажмите «Continue».',
+  'Sunucu zamanında yanıt vermedi. İşlem yapılmış olabilir; yeniden denemeden önce listeyi kontrol edin.': 'Сервер не ответил вовремя. Возможно, действие выполнено; проверьте список, прежде чем повторять.',
   'Sürdür': 'Возобновить',
   'Süre 1 ile 36 ay arasında olmalı.': 'Период должен быть от 1 до 36 месяцев.',
   'Süre, son {gun} günde bu işletmenin aldığı yanıtların ortancasıdır. Fiyat, sağlayıcının 1 milyon birim için liste fiyatıdır.': 'Время — медиана ответов, полученных этим заведением за последние {gun} дней. Цена — прейскурант поставщика за 1 миллион единиц.',

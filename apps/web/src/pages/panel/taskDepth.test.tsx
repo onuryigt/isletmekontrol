@@ -451,7 +451,7 @@ describe('Şablonlar ve madde havuzu', () => {
 
 describe('Görevler ekranı: 43. aşama', () => {
   it('"Yeni acil görev" kısayolu acil görevi kaydeder ve hemen bildirir', async () => {
-    const { api } = renderApp('/panel/gorevler', { ...signedIn, routes: { ...base(), 'GET /tasks/roles': [], [`GET /branches/${BRANCH_ID}/staff`]: [], 'POST /tasks/urgent': [task({ id: 'u', urgent: true })] } });
+    const { api } = renderApp('/panel/gorevler', { ...signedIn, routes: { ...base(), 'GET /tasks/roles': [], [`GET /branches/${BRANCH_ID}/staff`]: [], 'POST /tasks/urgent': task({ id: 'u', urgent: true }) } });
     fireEvent.click(await screen.findByRole('button', { name: 'Yeni acil görev' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Acil görev: hedefteki herkese hemen bildir')).toBeChecked();
@@ -465,7 +465,7 @@ describe('Görevler ekranı: 43. aşama', () => {
   it('şablon bağlantısı görev formunu şablonla açar ve şablon kimliğini gönderir', async () => {
     const { api } = renderApp(`/panel/gorevler?sablon=${TEMPLATE_ID}`, {
       ...signedIn,
-      routes: { ...base(), 'GET /tasks/roles': [], [`GET /branches/${BRANCH_ID}/staff`]: [], 'GET /task-templates': [template()], 'GET /task-pool-items': [], 'POST /tasks': [task({ id: 'n' })] },
+      routes: { ...base(), 'GET /tasks/roles': [], [`GET /branches/${BRANCH_ID}/staff`]: [], 'GET /task-templates': [template()], 'GET /task-pool-items': [], 'POST /tasks': task({ id: 'n' }) },
     });
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Kontrol listesi')).toHaveValue('Kasayı aç\nVitrini kontrol et');

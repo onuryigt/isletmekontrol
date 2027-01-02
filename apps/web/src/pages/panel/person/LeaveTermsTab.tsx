@@ -42,6 +42,7 @@ import {
   weekdayName,
 } from '../../../lib/leaveTerms';
 import { useAccountMutation } from '../../../lib/queries';
+import { useSafePost } from '../../../lib/safePost';
 import { Row, SimpleTable } from '../SalesInsights';
 import type { PersonTabProps } from './parts';
 import { t, tx, signMark } from '../../../i18n';
@@ -153,7 +154,8 @@ function AdjustmentDialog({ membershipId, onClose }: { membershipId: string; onC
   const [days, setDays] = useState('');
   const [effectiveOn, setEffectiveOn] = useState(dayKey(new Date()));
   const [note, setNote] = useState('');
-  const save = useAccountMutation((api, body: object) => api.post(`/leave-balances/${membershipId}/adjustments`, body), LEAVE_KEYS);
+  const safe = useSafePost();
+  const save = useAccountMutation((api, body: object) => safe.post(api, `/leave-balances/${membershipId}/adjustments`, body), LEAVE_KEYS);
   const n = Number(days.replace(',', '.'));
   const valid = days.trim() !== '' && Number.isFinite(n) && (n !== 0 || kind === 'OPENING') && note.trim().length >= 3;
   return (
