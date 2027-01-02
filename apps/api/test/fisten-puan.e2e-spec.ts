@@ -107,6 +107,24 @@ describe('fişten puan', () => {
     expect((await me(m.session)).balance).toBe(0);
   });
 
+  it('silinen satış son ziyaret sayılmaz: bir önceki ziyarete döner; yeniden açılıp kapanan satış ziyaret kalır', async () => {
+    const m = await join();
+    const visit = async () => (await k.db.query('SELECT last_visit_at, visit_count FROM loyalty_members WHERE code = $1', [m.code])).rows[0];
+    const buy = async () => pay((await k.kit.cmd(k.M(), await open(), { type: 'SET_CUSTOMER', customer: m.code })).ticket);
+    await buy();
+    const first = await visit();
+    expect(first).toEqual({ last_visit_at: expect.any(Date), visit_count: 1 });
+    const second = await buy();
+    expect((await visit()).last_visit_at.getTime()).toBeGreaterThan(first.last_visit_at.getTime());
+    const opened = (await k.kit.cmd(k.M(), second, { type: 'REOPEN', reason: 'Yanlış kapatıldı' })).ticket;
+    expect(await visit()).toEqual(first);
+    const again = (await k.kit.cmd(k.M(), opened, { type: 'PAYMENT_VOID', paymentId: opened.payments[0].id, reason: 'Yanlış yöntem' })).ticket;
+    await pay(again);
+    const back = await visit();
+    expect(back.visit_count).toBe(2);
+    expect(back.last_visit_at.getTime()).toBeGreaterThan(first.last_visit_at.getTime());
+  });
+
   it('kartı dondurulan üye, puan kazandırmayan fiş, bozuk kod ve oturumsuz istek puan almaz', async () => {
     const m = await join();
     const t = await paid();
