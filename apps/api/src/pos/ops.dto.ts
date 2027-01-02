@@ -149,14 +149,23 @@ export class ApprovalsQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
 }
 
-export class LimitDto {
-  @IsUUID() roleId!: string;
+class LimitValuesDto {
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100) maxDiscountPercent?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100_000_000) maxDiscountAmount?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100_000_000) maxTreatDaily?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(10_000) maxVoidCountDaily?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100_000_000) maxVoidAmountDaily?: number | null;
   @IsOptional() @ValidateIf(nullable) @IsInt() @Min(0) @Max(100) maxPriceDropPercent?: number | null;
+}
+
+export class LimitDto extends LimitValuesDto {
+  @IsUUID() roleId!: string;
+}
+
+/** Kişiye özel limit; boş alan rolün limitini kullanır, hepsi boşsa kayıt kalkar. */
+export class PutMemberLimitDto extends LimitValuesDto {
+  @IsUUID() businessId!: string;
+  @IsUUID() membershipId!: string;
 }
 
 export class PutLimitsDto {

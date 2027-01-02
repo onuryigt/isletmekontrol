@@ -360,6 +360,7 @@ model Account {
   posDiscounts            PosDiscount[]
   posOpsPolicies          PosOpsPolicy[]
   posRoleLimits           PosRoleLimit[]
+  posMemberLimits         PosMemberLimit[]
   posApprovalRules        PosApprovalRule[]
   posApprovals            PosApproval[]
   posApprovalRequests     PosApprovalRequest[]
@@ -502,6 +503,7 @@ model Business {
   posDiscounts          PosDiscount[]
   posOpsPolicy          PosOpsPolicy?
   posRoleLimits         PosRoleLimit[]
+  posMemberLimits       PosMemberLimit[]
   posApprovalRules      PosApprovalRule[]
   posPromotions         PosPromotion[]
   // ---- POS-6 ----
@@ -726,6 +728,7 @@ model Membership {
   notificationPref     NotificationPreference?
   outbox               NotificationOutbox[]
   posStaffPin          PosStaffPin?
+  posLimits            PosMemberLimit[]
   memberSessions       MemberSession[]
   securitySettings     MemberSecurity[]
   phoneLinks           MemberPhoneLink[]
@@ -10338,6 +10341,31 @@ model PosRoleLimit {
   @@unique([businessId, roleId])
   @@index([accountId])
   @@map("pos_role_limits")
+}
+
+/// Kişiye özel limit: dolu alan rolün limitinin yerine geçer, boş alan rolünkini kullanır.
+model PosMemberLimit {
+  id                  String   @id @default(uuid()) @db.Uuid
+  accountId           String   @map("account_id") @db.Uuid
+  businessId          String   @map("business_id") @db.Uuid
+  membershipId        String   @map("membership_id") @db.Uuid
+  maxDiscountPercent  Int?     @map("max_discount_percent")
+  maxDiscountAmount   Int?     @map("max_discount_amount")
+  maxTreatDaily       Int?     @map("max_treat_daily")
+  maxVoidCountDaily   Int?     @map("max_void_count_daily")
+  maxVoidAmountDaily  Int?     @map("max_void_amount_daily")
+  maxPriceDropPercent Int?     @map("max_price_drop_percent")
+  updatedByName       String?  @map("updated_by_name")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  business   Business   @relation(fields: [accountId, businessId], references: [accountId, id], onDelete: Cascade)
+  membership Membership @relation(fields: [accountId, membershipId], references: [accountId, id], onDelete: Cascade)
+
+  @@unique([businessId, membershipId])
+  @@index([accountId])
+  @@map("pos_member_limits")
 }
 
 /// Onay kuralı (Kardo'nun 7 işlemi + iade): eşik ve üstünde (≥) onay; 0 = her zaman.

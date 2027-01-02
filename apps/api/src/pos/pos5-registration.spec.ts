@@ -34,6 +34,7 @@ it('terminalde cari ayarı, ödeme sebepleri, yerinde onaycı ve şubenin öncel
     posSettings: { findUnique: jest.fn().mockResolvedValue({ offline: { enabled: true, moveTable: true } }) },
     posTerminal: { findMany: async () => [{ profile: { role: 'KDS', archivedAt: null } }] },
     posRoleLimit: { findUnique: async () => null },
+    posMemberLimit: { findUnique: async () => null },
     posCashLimit: { findMany: async () => [] },
     stockWasteReason: { findMany: async () => [], count: async () => 1 },
     posReason: { findMany: async ({ where }: { where: { kind: string } }) => where.kind === 'PAYMENT_VOID' ? [reason] : [] },

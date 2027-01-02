@@ -263,3 +263,5 @@
 20270301290900_sabit_fiyat_onerisi d60b2e16ababf6022d1bd496438b03dbad9232511dc7c948f2ec0bc9eccbc80b
 # Dijital fişten sonradan puan alma ayarı: varsayılanı kapalı yeni sütun; eski sürüm okumaz ve yazmaz.
 20270301291000_fisten_puan a4bf0608415b9c71a0b9280fd495f2f3fb21ab2c253cf4c7e474669adf02ef10
+# Kişiye özel indirim ve iptal limitinin yeni tablosu; eski sürüm okumaz ve yazmaz.
+20270301291100_kisiye_ozel_limit 33ee83e6bfc505fb6be36eb0a8bcba06a318f31f500c5291a2200cfa891ff5ab

@@ -1671,7 +1671,7 @@ describe('kalem işlemleri ekleri (POS-4b)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Tanımlı' }));
     fireEvent.click(screen.getByRole('radio', { name: /^Genel,/ }));
     expect(screen.getByLabelText('Yeni tutar')).toHaveTextContent('₺92,50');
-    expect(screen.getByText(/Rol limitiniz en çok %20/)).toBeVisible();
+    expect(screen.getByText(/Limitiniz en çok %20/)).toBeVisible();
     fireEvent.click(screen.getByRole('radio', { name: /^Sıcak,/ }));
     expect(screen.getByRole('button', { name: 'İndirim uygula' })).toBeDisabled();
     expect(submit).not.toHaveBeenCalled();
@@ -1866,7 +1866,7 @@ describe('toplu kalem', () => {
     const pad = within(screen.getByRole('group', { name: 'Tutar tuş takımı' }));
     fireEvent.click(pad.getByRole('button', { name: '5' }));
     expect(screen.getByLabelText('Yeni tutar')).toHaveTextContent('₺90,00');
-    expect(screen.getByText(/Rol limitiniz en çok %20/)).toBeVisible();
+    expect(screen.getByText(/Limitiniz en çok %20/)).toBeVisible();
     expect(submit).not.toHaveBeenCalled();
   });
 

@@ -898,6 +898,7 @@ const sozluk: Record<string, string> = {
   "Siparişi garson onaylayacak. Hesabı kasada ödeyin.": "Заказ подтвердит официант. Оплатите на кассе.",
   "Satış kanalı geçersiz.": "Недопустимый канал продаж.",
   "Satış kanalı satış ayarlarındaki sipariş türlerinde yok. Sayfayı yenileyin.": "Этого канала продаж нет среди типов заказов в настройках продаж. Обновите страницу.",
+  "Bu kişiye limit konamaz: satış yapmıyor ya da işlemleri onaylayabiliyor.": "Этому сотруднику нельзя задать лимит: он не продаёт или может подтверждать операции.",
 };
 
 export default sozluk;

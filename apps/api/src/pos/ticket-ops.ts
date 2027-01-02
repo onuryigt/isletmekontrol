@@ -39,6 +39,7 @@ import { amountOf } from './line-amount';
 import { allocate, isValidQuantity, lineTotal, moneyText } from './money';
 import { ensureWasteReasons } from '../stock/stock-common';
 import { DEFAULT_WASTE_REASONS } from '../stock/stock';
+import { limitFor, type PersonLimit } from './member-limits';
 import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, ApprovalAction, DAILY_EVENT_TYPES, decide, defaultReasonOptions, GATE_ONLY_LABEL, GateAction, MERGE_UNDO_MS, MOVE_UNDO_MS, NOTE_SETTING, overRefundLimit, ReasonKind, ReasonOption, RoleLimitValues, TICKET_NOTE_COVERS, UNDO_REMOVE_MS, undoExpired } from './ops-policy';
 import { undoneEvents } from './undone-events';
 import type { TicketCommandDto } from './pos.dto';
@@ -372,7 +373,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
   const hasPermission = !!i.ruleOnly || (ctx.access.coversBranch(permission, branchOf(ctx)) && mayCross(ctx.access));
   const isApprover = ctx.access.coversBranch('POS_APPROVE', branchOf(ctx));
   const isRuleAction = !(i.action in GATE_ONLY_LABEL);
-  let limit: RoleLimitValues | null = null;
+  let limit: PersonLimit | null = null;
   let rule: { enabled: boolean; threshold: number } | null = null;
   const remote = await tx.posRemotePolicy.findUnique({ where: { branchId: ctx.branchId } });
   const policy = remote?.settings as unknown as RemotePolicyDto | undefined;
@@ -394,7 +395,7 @@ async function gate(env: OpsEnv, i: GateInput): Promise<string | null> {
     // Kaldırma yeni bir harcama oluşturmaz. Yetki ve kural eşiği yine denetlenir.
     // Dış programın rolü yoktur; onu işletmenin onay kuralı bağlar.
     if (!isApprover && ctx.access.roleId && env.dto.type !== 'UNTREAT' && env.dto.type !== 'REMOVE_DISCOUNT') {
-      limit = await tx.posRoleLimit.findUnique({ where: { businessId_roleId: { businessId: ctx.businessId, roleId: ctx.access.roleId } } });
+      limit = await limitFor(tx, ctx);
     }
     rule = await loadRule(i.action);
     const types = DAILY_EVENT_TYPES[i.action as ApprovalAction];

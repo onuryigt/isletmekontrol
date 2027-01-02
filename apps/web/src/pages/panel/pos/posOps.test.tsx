@@ -466,7 +466,7 @@ describe('işlem günlüğü', () => {
     expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText('%30 ve üstü indirim')).toBeInTheDocument();
     expect(within(rows[1]).getByText('#42 · Bahçe 3 · Kadıköy')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('Ece Demir (rol limiti)')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Ece Demir (limit)')).toBeInTheDocument();
     expect(within(rows[1]).getByText('“Hesapta indirim istedi”')).toBeInTheDocument();
     expect(within(rows[2]).getByText('2 × Latte')).toBeInTheDocument();
 
@@ -636,6 +636,51 @@ describe('onay kuralları: şube kapsamı ve önizleme (POS-4b)', () => {
     await user.type(within(treatRule).getByLabelText('İkram eşiği'), '250');
     await waitFor(() => expect(api.find('POST', '/pos/ops/rules/preview').some((c) => c.body.rules.some((r: { action: string; enabled: boolean; threshold: number }) => r.action === 'TREAT' && r.enabled && r.threshold === 25000))).toBe(true), {
       timeout: 3000,
+    });
+  });
+
+  describe('kişiye özel limit', () => {
+    const person = (over: object = {}) => ({ membershipId: 'm1', name: 'Ece Demir', roleId: ROLE_WAITER, roleName: 'Garson', limit: null, ...over });
+    const own = { maxDiscountPercent: 20, maxDiscountAmount: null, maxTreatDaily: null, maxVoidCountDaily: 3, maxVoidAmountDaily: null, maxPriceDropPercent: null, updatedByName: 'Yönetici', updatedAt: '2026-01-02T10:00:00Z' };
+    const open = (memberLimits?: object[]) => renderApp(`${RULES}?sekme=onay`, { ...signedIn, routes: routes({ 'GET /pos/ops': ops({ memberLimits } as never), 'PUT /pos/ops/member-limits': { ok: true } }) });
+
+    it('kişi seçilir, rolünün sınırı görünür; yalnız doldurulan alan gider, boşu null gider', async () => {
+      const user = userEvent.setup();
+      const { api } = open([person(), person({ membershipId: 'm2', name: 'Can Ak', limit: own })]);
+      const list = await screen.findByRole('list', { name: 'Kişiye özel limitler' });
+      expect(within(list).getByText(/İndirim en çok: %20 · Günlük iptal adedi: 3 adet/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Kişiye limit koy' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Kişiye limit koy' });
+      expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+      await user.click(within(dialog).getByRole('combobox', { name: /Kişi/ }));
+      expect(screen.queryByRole('option', { name: /Can Ak/ })).toBeNull();
+      await user.click(await screen.findByRole('option', { name: /Ece Demir/ }));
+      expect(within(dialog).getByText('Rolde %10')).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText('İndirim en çok'), '5');
+      await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+      await waitFor(() => expect(api.find('PUT', '/pos/ops/member-limits')).toHaveLength(1));
+      expect(api.find('PUT', '/pos/ops/member-limits')[0].body).toEqual({ businessId: expect.any(String), membershipId: 'm1', maxDiscountPercent: 5, maxDiscountAmount: null, maxTreatDaily: null, maxVoidCountDaily: null, maxVoidAmountDaily: null, maxPriceDropPercent: null });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('kişinin limiti düzenlenir ve kaldırılır; geçersiz değer kaydedilmez', async () => {
+      const user = userEvent.setup();
+      const { api } = open([person({ limit: own })]);
+      await user.click(await screen.findByRole('button', { name: 'Ece Demir: limiti düzenle' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Ece Demir: kişiye özel limit' });
+      const field = within(dialog).getByLabelText('İndirim en çok');
+      expect(field).toHaveValue('20');
+      await user.clear(field);
+      await user.type(field, '150');
+      expect(within(dialog).getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+      await user.click(within(dialog).getByRole('button', { name: 'Kişiye özel limiti kaldır' }));
+      await waitFor(() => expect(api.find('PUT', '/pos/ops/member-limits')[0]?.body).toMatchObject({ membershipId: 'm1', maxDiscountPercent: null, maxVoidCountDaily: null }));
+    });
+
+    it('eski sunucuda bölüm çizilmez', async () => {
+      open(undefined);
+      await screen.findByText('Rol limitleri', { selector: 'h1,h2,h3,h4' });
+      expect(screen.queryByText('Kişiye özel limitler')).toBeNull();
     });
   });
 

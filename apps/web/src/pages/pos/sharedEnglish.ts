@@ -17,7 +17,7 @@ export const SHARED_ENGLISH: Record<string, string> = {
   'Onaylanıyor': 'Approving',
   'Son haneyi sil': 'Delete last digit',
   'Yetki': 'Permission',
-  'Rol limiti': 'Role limit',
+  'Limit': 'Limit',
   'İşletme kuralı': 'Business rule',
   'Rol kısıtı': 'Role restriction',
   // Çekmece ve gün raporu

@@ -1211,6 +1211,8 @@ const dict: Dictionary = {
   'Kuveyt Türk': 'Kuveyt Türk',
   'Kükürt dioksit ve sülfitler': 'Диоксид серы и сульфиты',
   'Lehçe': 'Польский',
+  'Limitiniz en çok {tutar}: yönetici onayı gerekir.': 'Ваш лимит не более {tutar}: требуется подтверждение менеджера.',
+  'Limitiniz en çok %{maxDiscountPercent}: yönetici onayı gerekir.': 'Ваш лимит не более %{maxDiscountPercent}: требуется подтверждение менеджера.',
   'Lisans': 'Бакалавриат',
   'Lise': 'Средняя школа (старшая)',
   'Loyalty ürünleri': 'Товары программы лояльности',
