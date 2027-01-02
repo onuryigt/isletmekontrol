@@ -271,7 +271,8 @@ describe('salon ve masalar: kroki tasarımcısı', () => {
     expect(await screen.findByRole('button', { name: 'Masaları kontrol ettim' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Toplu masa ekle' })).toBeDisabled();
     expect(api.find('POST', path)).toHaveLength(1);
-    expect(api.find('GET', '/pos/floor-plan')).toHaveLength(3);
+    // Açılış, pencerenin kendi kontrolü, kaybolan yanıttan sonra bütün kayıtlarda yapılan liste yenilemesi, "Tekrar dene".
+    expect(api.find('GET', '/pos/floor-plan')).toHaveLength(4);
   });
 
   it('200 masa isteğini bir kez yollar ve sığan masa sayısını gösterir', async () => {
