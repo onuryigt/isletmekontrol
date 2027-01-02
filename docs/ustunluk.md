@@ -42,7 +42,7 @@ Son güncelleme: 29 Aralık. 33. güncellemede tek teslimat ücreti, JSON ve HTM
 5. **İnternet kesilince satışın gerçek şubede denenmesi** (simpra-satis-99, simpra-satis-100). Nakit satış, indirim, ikram, iptal, bölme ve iki hesabı birlikte alma yayında ve tarayıcıda denendi. İki gerçek kasa ve yazıcıyla deneme kalıyor.
 6. **Geç gelen kart onayı** (isletme-99). Gerçek cihaz sürücüsüyle birlikte yapılır. Cihazın onayı geç gelirse adisyona uygulanamıyor ya da gerekçeyle yok sayılamıyor.
 
-Yayındaki sürüm `4d18f273a` (2 Ocak 2027). Teslimat bölgesini haritada çizmek (simpra-musteri-baglanti-32) harita hizmeti seçilince yapılır.
+Yayındaki sürüm `c112cc997` (2 Ocak 2027). Teslimat bölgesini haritada çizmek (simpra-musteri-baglanti-32) harita hizmeti seçilince yapılır.
 
 ## Onur bekliyor
 
