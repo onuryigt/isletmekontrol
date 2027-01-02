@@ -72,7 +72,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
     { field: 'email', label: t('E-postada') },
   ];
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending || unmute.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('Bildirim ayarları')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={prefs.error ?? save.error ?? unmute.error} />
@@ -192,7 +192,7 @@ export function NotificationSettingsDialog({ onClose }: { onClose: () => void })
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending || unmute.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!choices || !quiet || !!quietError || save.isPending}

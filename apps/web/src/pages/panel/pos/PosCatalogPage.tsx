@@ -1034,9 +1034,9 @@ function CategoryDialog({
   };
   const title = category ? translate('Kategoriyi düzenle') : defaultParent ? translate('Alt kategori ekle') : translate('Kategori ekle');
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-cat-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-cat-title">
       <form onSubmit={submit} noValidate>
-        <DialogTitle><span id="pos-cat-title">{title}</span><CloseForm onClose={onClose} /></DialogTitle>
+        <DialogTitle><span id="pos-cat-title">{title}</span><CloseForm onClose={onClose} disabled={save.isPending} /></DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <TextField label={translate('Kategori adı')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus slotProps={{ htmlInput: { maxLength: 60 } }} />
@@ -1119,7 +1119,7 @@ function CategoryDialog({
               {translate('Arşivle')}
             </Button>
           )}
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
             {category ? translate('Kaydet') : translate('Kategoriyi ekle')}
           </Button>
@@ -1943,7 +1943,11 @@ export function ItemDialog({
     },
   });
   keepNoDraft.current = draft.clear;
-  const close = () => (changes && !save.isPending ? setConfirmClose(true) : onClose());
+  const close = () => {
+    if (save.isPending) return;
+    if (changes) setConfirmClose(true);
+    else onClose();
+  };
   // "Menüye ekle"ye çift dokunmanın ikinci dokunuşu pencerenin dışına gelir.
   const steadyClose = useSteadyClose(true, close);
   if (savedProduct) return <StockLinkDialog item={savedProduct} businessId={businessId} onClose={onClose} />;
@@ -1972,7 +1976,7 @@ export function ItemDialog({
           }
         }}
       >
-        <DialogTitle><span id="pos-item-title">{item ? translate('Ürünü düzenle') : translate('Ürün ekle')}</span><CloseForm onClose={close} /></DialogTitle>
+        <DialogTitle><span id="pos-item-title">{item ? translate('Ürünü düzenle') : translate('Ürün ekle')}</span><CloseForm onClose={close} disabled={save.isPending} /></DialogTitle>
         <DialogContent>
           {draft.notice}
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -2276,7 +2280,7 @@ export function ItemDialog({
               {translate('Ayrıntılar')}
             </Button>
           )}
-          <Button onClick={close}>{translate('Vazgeç')}</Button>
+          <Button onClick={close} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {item ? translate('Kaydet') : translate('Ürünü ekle')}
           </Button>
@@ -2431,7 +2435,7 @@ function ImportDialog({ menu, businessId, onClose }: { menu: MenuAdmin; business
     run.mutate({ businessId, items }, { onSuccess: (r) => { setResult(r); setPicked(new Set()); } });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-import-title">
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="pos-import-title">
       <DialogTitle id="pos-import-title">{translate('Kasadan gelen ürünleri içe al')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
@@ -2502,7 +2506,7 @@ function ImportDialog({ menu, businessId, onClose }: { menu: MenuAdmin; business
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{translate('Kapat')}</Button>
         <Button variant="contained" onClick={submit} disabled={run.isPending || picked.size === 0}>
           {picked.size ? translate('{adet} ürünü içe al', { adet: picked.size }) : translate('İçe al')}
         </Button>

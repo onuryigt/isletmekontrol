@@ -244,7 +244,7 @@ function PhotoThumb({ transferId, photo, label, canRemove }: { transferId: strin
         {url ? <Box component="img" src={url} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : loading ? <CircularProgress size={18} /> : null}
       </ButtonBase>
       {open && (
-        <Dialog open onClose={() => setOpen(false)} maxWidth="md">
+        <Dialog open onClose={remove.isPending ? undefined : () => setOpen(false)} maxWidth="md">
           <DialogTitle>{title}</DialogTitle>
           <DialogContent>{url && <Box component="img" src={url} alt={title} sx={{ maxWidth: '100%', display: 'block' }} />}</DialogContent>
           <DialogActions>
@@ -253,7 +253,7 @@ function PhotoThumb({ transferId, photo, label, canRemove }: { transferId: strin
                 {translate('Fotoğrafı kaldır')}
               </Button>
             )}
-            <Button onClick={() => setOpen(false)}>{translate('Kapat')}</Button>
+            <Button onClick={() => setOpen(false)} disabled={remove.isPending}>{translate('Kapat')}</Button>
           </DialogActions>
         </Dialog>
       )}

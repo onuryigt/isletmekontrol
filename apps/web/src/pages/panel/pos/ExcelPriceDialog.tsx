@@ -175,7 +175,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
   const found = (Object.keys(PRICE_COLUMN_LABEL) as PriceColumn[]).filter((k) => mapping[k] !== undefined);
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-excel-title">
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-excel-title">
       <DialogTitle id="pos-excel-title">{t(MODE_TITLE[mode])}</DialogTitle>
       <DialogContent>
         <Tabs value={mode} onChange={(_, v: Mode) => setMode(v)} aria-label={t('Excel işlemi')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
@@ -361,7 +361,7 @@ export function ExcelPriceDialog({ menu, onClose }: { menu: MenuAdmin; onClose()
         </>)}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{t('Kapat')}</Button>
         {mode === 'price' && preview && (
           <Button variant="contained" onClick={apply} disabled={run.isPending || preview.summary.changes === 0}>
             {preview.summary.changes ? t('Uygula ({changes} değişiklik)', { changes: preview.summary.changes }) : t('Uygulanacak değişiklik yok')}

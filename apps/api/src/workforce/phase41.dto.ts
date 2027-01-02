@@ -185,6 +185,8 @@ export class CreateOperationalRequestDto {
   @IsOptional() @IsInt() @Min(1) @Max(480) minutes?: number;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(300) note?: string;
   @IsOptional() @IsUUID() branchId?: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class OperationalRequestQueryDto {

@@ -144,7 +144,7 @@ function Queue({ branchId }: BranchProps) {
         </>}
       </Box>;
     })}
-    {review && <Dialog open fullWidth maxWidth="xs" onClose={() => setReview(null)} aria-labelledby="print-action-title">
+    {review && <Dialog open fullWidth maxWidth="xs" onClose={save.busy ? undefined : () => setReview(null)} aria-labelledby="print-action-title">
       <DialogTitle id="print-action-title">{t(actions[review.action])} · {review.job.printerName}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
@@ -159,7 +159,7 @@ function Queue({ branchId }: BranchProps) {
                 ? t('Mutfakla doğruladım. Fiş basılmadı ve köprüde beklemiyor.') : t('Fiş basılmadı ve köprüde beklemiyor.')} />
           </>}
           <Row>
-            <Button sx={{ minHeight: 48 }} onClick={() => setReview(null)}>{t('Vazgeç')}</Button>
+            <Button sx={{ minHeight: 48 }} onClick={() => setReview(null)} disabled={save.busy}>{t('Vazgeç')}</Button>
             <Button sx={{ minHeight: 48 }} variant="contained" color={review.action === 'cancel' ? 'error' : 'primary'}
               disabled={!valid || !verified || save.busy} onClick={() => void submit()}>{review.action === 'cancel' ? t('İptali onayla') : review.action === 'retry' ? t('Yeniden kuyruğa al') : t('Aktarımı onayla')}</Button>
           </Row>

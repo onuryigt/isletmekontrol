@@ -253,7 +253,7 @@ export function PinDialog({
   };
   const digits = (v: string) => v.replace(/\D/g, '').slice(0, 6);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pin-title">
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-pin-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-pin-title">{title}</DialogTitle>
         <DialogContent>
@@ -287,7 +287,7 @@ export function PinDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={busy}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={busy}>
             {translate('PIN\'i kaydet')}
           </Button>

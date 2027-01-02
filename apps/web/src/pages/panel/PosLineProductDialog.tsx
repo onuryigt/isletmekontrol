@@ -108,7 +108,7 @@ export function PosLineProductDialog({ target, onClose, currency }: { target: Ch
   };
 
   return (
-    <Dialog open onClose={onClose} fullScreen={narrow} maxWidth="sm" fullWidth aria-labelledby={titleId}>
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullScreen={narrow} maxWidth="sm" fullWidth aria-labelledby={titleId}>
       <form onSubmit={submit} noValidate>
         <DialogTitle id={titleId}>{translate('Ürünü değiştir')}</DialogTitle>
         <DialogContent>
@@ -215,7 +215,7 @@ export function PosLineProductDialog({ target, onClose, currency }: { target: Ch
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !picked || blocked}>
             {save.isPending ? translate('Değiştiriliyor…') : translate('Ürünü değiştir')}
           </Button>

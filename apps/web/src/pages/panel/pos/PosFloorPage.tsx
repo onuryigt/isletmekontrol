@@ -384,7 +384,7 @@ function RenameAreaDialog({ area, onClose }: { area: AreaAdmin; onClose(): void 
   const [name, setName] = useState(area.name);
   const save = useAccountMutation((api, body: object) => api.patch(`/pos/areas/${area.id}`, body), POS_FLOOR_INVALIDATE);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-area-rename">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-area-rename">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -398,7 +398,7 @@ function RenameAreaDialog({ area, onClose }: { area: AreaAdmin; onClose(): void 
           <TextField autoFocus fullWidth label={translate('Ad')} value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 40 } }} sx={{ mt: 1 }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending || !name.trim()}>
             {translate('Kaydet')}
           </Button>
@@ -419,7 +419,7 @@ function AreaDialog({ branchId, onClose, onCreated }: { branchId: string; onClos
   };
   const presets = GRID_PRESETS.some((p) => p.cols === 10 && p.rows === 5) ? GRID_PRESETS : [{ cols: 10, rows: 5 }, ...GRID_PRESETS];
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-area-new">
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-area-new">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-area-new">{translate('Bölüm ekle')}</DialogTitle>
         <DialogContent>
@@ -437,7 +437,7 @@ function AreaDialog({ branchId, onClose, onCreated }: { branchId: string; onClos
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={create.isPending || !name.trim()}>
             {translate('Bölümü ekle')}
           </Button>

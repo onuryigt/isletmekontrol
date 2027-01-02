@@ -12,6 +12,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { adminPath, isStaffSite } from './staffSite';
 
 import { listenForActivity, receivedAt, rememberReceipt, samePerson, sameSession, sessionClock } from './sessionClock';
+import { withWriteTimeout } from './writeTimeout';
 import { SessionLock, useLockHistory } from '../pages/auth/SessionLock';
 import { ViewEndedPage } from '../pages/auth/ViewEndedPage';
 import { Api, ApiError, createApi } from '../api/client';
@@ -226,7 +227,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
 
   const api = useMemo(
     () =>
-      createApi({
+      withWriteTimeout(createApi({
         getToken: () => {
           if (lockRef.current) throw new ApiError(401, t('Oturumunuz sona erdi. Lütfen yeniden giriş yapın.'), 'SESSION_EXPIRED');
           return tokenRef.current;
@@ -234,7 +235,7 @@ export function SessionProvider({ children, fetchImpl }: { children: ReactNode; 
         getAccountId: () => accountRef.current,
         onUnauthorized: unauthorized,
         fetchImpl,
-      }),
+      })),
     [unauthorized, fetchImpl],
   );
 

@@ -9,8 +9,8 @@ import { optionGroupPath } from '../../../lib/posOptionPages';
 import { barcodeIndex } from './catalogBarcodes';
 import { t } from '../../../i18n';
 
-export function CloseForm({ onClose }: { onClose(): void }) {
-  return <IconButton aria-label={t('Kapat')} onClick={onClose} sx={{ float: 'right', mt: -1 }}><CloseIcon /></IconButton>;
+export function CloseForm({ onClose, disabled }: { onClose(): void; disabled?: boolean }) {
+  return <IconButton aria-label={t('Kapat')} onClick={onClose} disabled={disabled} sx={{ float: 'right', mt: -1 }}><CloseIcon /></IconButton>;
 }
 
 export function useArchiveConfirm() {

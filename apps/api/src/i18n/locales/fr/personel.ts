@@ -977,6 +977,7 @@ const sozluk: Record<string, string> = {
   "Hammadde": "Matière première",
   "Mamul": "Produit fini",
   "Görev verildi": "Tâche attribuée",
+  "Bu günün cirosu siz yazarken değişti. Hiçbir şey kaydedilmedi. Güncel tutarları görmek için pencereyi kapatıp yeniden açın.": "Le chiffre d’affaires de cette journée a changé pendant votre saisie. Rien n’a été enregistré. Fermez puis rouvrez la fenêtre pour voir les montants actuels.",
 };
 
 export default sozluk;

@@ -155,7 +155,7 @@ export function CopyCategoryDialog({ category, onClose, onCopied }: { category: 
   const [withItems, setWithItems] = useState(category.itemCount > 0);
   const copy = useAccountMutation((api, body: { withItems: boolean }) => api.post<{ id: string; name: string; copiedItems: number }>(`/pos/menu/categories/${category.id}/copy`, body), POS_MENU_INVALIDATE);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-cat-copy-title">
+    <Dialog open onClose={copy.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-cat-copy-title">
       <DialogTitle id="pos-cat-copy-title">{t('Kategoriyi kopyala')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 1.5 }}>
@@ -171,7 +171,7 @@ export function CopyCategoryDialog({ category, onClose, onCopied }: { category: 
         <ErrorAlert error={copy.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={copy.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" startIcon={<ContentCopyIcon />} disabled={copy.isPending} onClick={() => copy.mutate({ withItems }, { onSuccess: (r) => { onCopied?.(r.id); onClose(); } })}>
           {t('Kopyala')}
         </Button>
@@ -337,7 +337,7 @@ function BatchUndo({ businessId }: { businessId: string }) {
       )}
       <ErrorAlert error={undo.error} />
       {b && confirm === b.id && (
-        <Dialog open onClose={() => setConfirm(null)} maxWidth="xs" fullWidth aria-labelledby="pos-undo-title" TransitionProps={{ onEntered: () => confirmRef.current?.focus() }}>
+        <Dialog open onClose={undo.isPending ? undefined : () => setConfirm(null)} maxWidth="xs" fullWidth aria-labelledby="pos-undo-title" TransitionProps={{ onEntered: () => confirmRef.current?.focus() }}>
           <DialogTitle id="pos-undo-title">{t('Toplu değişikliği geri al')}</DialogTitle>
           <DialogContent>
             <DialogContentText>
@@ -350,7 +350,7 @@ function BatchUndo({ businessId }: { businessId: string }) {
             </DialogContentText>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setConfirm(null)}>{t('Vazgeç')}</Button>
+            <Button onClick={() => setConfirm(null)} disabled={undo.isPending}>{t('Vazgeç')}</Button>
             <Button
               ref={confirmRef}
               variant="contained"
@@ -463,7 +463,7 @@ export function BulkMoveDialog({
   const move = useBulkMove();
   const choices = categoryTree(categories.filter((c) => !c.archived));
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-bulk-move-title">
+    <Dialog open onClose={move.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-bulk-move-title">
       <DialogTitle id="pos-bulk-move-title">{t('{adet} ürünü taşı', { adet: ids.length })}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>{t('Ürünler seçtiğiniz kategorinin sonuna eklenir. Fiyat, seçenek ve reçete bağları değişmez.')}</DialogContentText>
@@ -482,7 +482,7 @@ export function BulkMoveDialog({
         <ErrorAlert error={move.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={move.isPending}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           disabled={!target || move.isPending}

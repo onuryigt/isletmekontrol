@@ -252,15 +252,16 @@ function ReportBody({ report }: { report: HrScoreReport }) {
 
 function HrSettingsDialog({ businessId, onClose }: { businessId: string; onClose(): void }) {
   const settings = useHrScoreSettings(businessId);
+  const [saving, setSaving] = useState(false);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('İK karnesi ayarları')}</DialogTitle>
       {settings.isPending ? (
         <DialogContent>
           <Loading rows={4} />
         </DialogContent>
       ) : settings.data ? (
-        <HrSettingsForm data={settings.data} onClose={onClose} />
+        <HrSettingsForm data={settings.data} onClose={onClose} onSaving={setSaving} />
       ) : (
         <DialogContent>
           <ErrorAlert error={settings.error} />
@@ -270,13 +271,17 @@ function HrSettingsDialog({ businessId, onClose }: { businessId: string; onClose
   );
 }
 
-function HrSettingsForm({ data, onClose }: { data: HrScoreSettings; onClose(): void }) {
+function HrSettingsForm({ data, onClose, onSaving }: { data: HrScoreSettings; onClose(): void; onSaving(on: boolean): void }) {
   const [weights, setWeights] = useState<Record<string, string>>(() => Object.fromEntries(HR_METRIC_ORDER.map((m) => [m, String(data.weights[m])])));
   const [grace, setGrace] = useState(String(data.graceMinutes));
   const [staffCanSee, setStaffCanSee] = useState(data.staffCanSee);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => setProblem(null), [weights, grace]);
   const save = useAccountMutation<Record<string, unknown>>((api, body) => api.put('/hr-score/settings', body), HR_KEYS);
+  useEffect(() => {
+    onSaving(save.isPending);
+    return () => onSaving(false);
+  }, [onSaving, save.isPending]);
 
   function submit() {
     const parsed: Record<string, number> = {};
@@ -349,7 +354,7 @@ function HrSettingsForm({ data, onClose }: { data: HrScoreSettings; onClose(): v
         >
           {t('Varsayılana dön')}
         </Button>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         {data.canEdit && (
           <Button variant="contained" onClick={submit} disabled={save.isPending}>
             {t('Kaydet')}

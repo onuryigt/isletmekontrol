@@ -34,3 +34,16 @@ it('düğmeye çift dokunuşun ikincisi pencereyi kapatmaz, sonraki dış dokunu
     expect(document.querySelector('.MuiDialog-container')).toHaveStyle({ opacity: '0' });
   }
 });
+
+it('işlem sürerken kapanmaz; onaylanamayan pencereden vazgeçilebilir', () => {
+  const close = vi.fn();
+  const view = (state: { busy?: boolean; blocked?: boolean }) => <ConfirmDialog open title="Silinsin mi?" text="Metin" confirmLabel="Sil" onConfirm={() => {}} onClose={close} {...state} />;
+  const { rerender } = render(view({ busy: true }));
+  expect(screen.getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(close).not.toHaveBeenCalled();
+  rerender(view({ blocked: true }));
+  expect(screen.getByRole('button', { name: 'Sil' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(close).toHaveBeenCalledTimes(1);
+});

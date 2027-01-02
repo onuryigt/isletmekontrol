@@ -241,6 +241,8 @@ export class ClosingsService {
       const branch = await coveredBranch(tx, access, q.branchId, ['FINANCE_VIEW', 'FINANCE_MANAGE']);
       const day = mustDay(q.businessDate);
       const lines = await paymentLines(tx, access.accountId, branch.businessId);
+      // Sürüm tutarlardan önce okunur: arada yazılırsa sürüm eski kalır ve kayıt reddedilir, yeni tutar ezilmez.
+      const version = await tx.manualRevenue.findUnique({ where: { branchId_businessDate: { branchId: branch.id, businessDate: dbDate(day) } }, select: { updatedAt: true } });
       const manual = (await manualDays(tx, [branch.id], day, day)).get(dayKey(branch.id, day));
       const till = access.moduleEnabled('SALES') ? (await tillDays(tx, [branch], day, day)).get(dayKey(branch.id, day)) : undefined;
       const amountOf = new Map((manual?.lines ?? []).map((l) => [l.lineId, l.amount]));
@@ -249,6 +251,7 @@ export class ClosingsService {
         branchName: branch.name,
         businessDate: day,
         exists: !!manual,
+        version: version?.updatedAt ?? null,
         origin: manual?.origin ?? null,
         total: manual?.total ?? 0,
         note: manual?.note ?? null,
@@ -278,7 +281,14 @@ export class ClosingsService {
       const total = stored.reduce((a, l) => a + l.amount, 0);
       const name = await actorName(tx, access);
       const where = { branchId_businessDate: { branchId: branch.id, businessDate: dbDate(day) } };
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${['elle-ciro', branch.id, day].join(':')},0))`;
       const before = await tx.manualRevenue.findUnique({ where });
+      if (dto.version !== undefined && (before?.updatedAt.getTime() ?? null) !== (dto.version === null ? null : new Date(dto.version).getTime())) {
+        // Yanıtı kaybolan kaydın tekrarı: kayıt zaten istenen haldeyse ret yok.
+        const amounts = (rows: { lineId: string; amount: number }[]) => rows.map((l) => `${l.lineId}:${l.amount}`).sort().join();
+        const same = before?.origin === 'MANUAL' && before.note === clean(dto.note) && amounts(before.lines as unknown as typeof stored) === amounts(stored);
+        if (!same) throw new ConflictException({ statusCode: 409, code: 'REVENUE_CHANGED', message: 'Bu günün cirosu siz yazarken değişti. Hiçbir şey kaydedilmedi. Güncel tutarları görmek için pencereyi kapatıp yeniden açın.' });
+      }
       const data = { origin: 'MANUAL' as const, total, lines: stored as unknown as Prisma.InputJsonValue, note: clean(dto.note), enteredById: access.membershipId, enteredByName: name };
       const row = await tx.manualRevenue.upsert({ where, create: { accountId: access.accountId, businessId: branch.businessId, branchId: branch.id, businessDate: dbDate(day), ...data }, update: data });
       await audit(tx, access, {

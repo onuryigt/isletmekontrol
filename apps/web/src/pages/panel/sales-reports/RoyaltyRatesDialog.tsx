@@ -44,7 +44,7 @@ export function RoyaltyRatesDialog({ open, onClose }: { open: boolean; onClose()
     onClose();
   };
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="royalty-title">
+    <Dialog open={open} onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="royalty-title">
       <DialogTitle id="royalty-title">{translate('Royalty oranları')}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -86,7 +86,7 @@ export function RoyaltyRatesDialog({ open, onClose }: { open: boolean; onClose()
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!changed.length || invalid || save.isPending} onClick={() => void submit()}>
           {translate('Kaydet')}
         </Button>

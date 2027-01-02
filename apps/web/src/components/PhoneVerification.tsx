@@ -151,7 +151,7 @@ function ChangePhoneDialog({ user, required, onClose }: { user: User; required: 
   }
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm">
       <form onSubmit={submit} noValidate>
         <DialogTitle>{user.phone ? t('Telefon numaram') : t('Telefon ekle')}</DialogTitle>
         <DialogContent>
@@ -183,7 +183,7 @@ function ChangePhoneDialog({ user, required, onClose }: { user: User; required: 
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {t('Kaydet')}
           </Button>

@@ -701,7 +701,7 @@ function DailyLimitDialog({ itemId, itemName, row, onClose }: { itemId: string; 
   const invalid = parsed.some((v) => v === null);
   const setDay = (i: number, v: string) => setValues((all) => all.map((x, j) => (j === i ? v : x)));
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-daily-limit-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-daily-limit-title">
       <DialogTitle id="pos-daily-limit-title">{t('Günlük satış sınırı')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>
@@ -734,7 +734,7 @@ function DailyLimitDialog({ itemId, itemName, row, onClose }: { itemId: string; 
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={invalid || save.isPending} onClick={() => save.mutate({ branchId: row.branchId, limits: parsed as number[] }, { onSuccess: onClose })}>
           {t('Kaydet')}
         </Button>

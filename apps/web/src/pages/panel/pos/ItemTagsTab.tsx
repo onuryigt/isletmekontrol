@@ -161,7 +161,7 @@ function TagDialog({ businessId, languages, groups, tag, onClose }: { businessId
     save.mutate(body, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-tag-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-tag-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-tag-title">{tag ? t('Etiketi düzenle') : t('Etiket ekle')}</DialogTitle>
         <DialogContent>
@@ -181,7 +181,7 @@ function TagDialog({ businessId, languages, groups, tag, onClose }: { businessId
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>{t('Kaydet')}</Button>
         </DialogActions>
       </form>
@@ -201,7 +201,7 @@ function TagItemsDialog({ menu, tag, onClose }: { menu: MenuAdmin; tag: ItemTag;
   const remove = [...before].filter((id) => !picked.has(id));
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pos-tag-items-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="pos-tag-items-title">
       <DialogTitle id="pos-tag-items-title">{t('{ad}: ürünler', { ad: tag.name })}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>{t('Bu etiketi taşıyacak ürünleri işaretleyin. Ürünlerin öbür etiketleri değişmez.')}</DialogContentText>
@@ -217,7 +217,7 @@ function TagItemsDialog({ menu, tag, onClose }: { menu: MenuAdmin; tag: ItemTag;
       </DialogContent>
       <DialogActions>
         <Typography variant="body2" color="text.secondary" role="status" sx={{ flex: 1, pl: 1 }}>{t('{adet} ürün', { adet: picked.size })}</Typography>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={save.isPending || (!add.length && !remove.length)} onClick={() => save.mutate({ add, remove }, { onSuccess: onClose })}>{t('Kaydet')}</Button>
       </DialogActions>
     </Dialog>

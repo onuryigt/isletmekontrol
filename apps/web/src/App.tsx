@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type InvalidateOptions, type InvalidateQueryFilters, QueryClient, QueryClientProvider, type QueryKey } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { ApiError } from './api/client';
@@ -11,10 +11,28 @@ import { SessionProvider } from './lib/session';
 import { SharedMutationCache } from './lib/sharedMutations';
 import { AppRoutes } from './routes';
 
+/** Kayıttan sonra listenin yenilenmesi en çok bu kadar beklenir; yenileme arkada sürer. */
+export const REFRESH_LIMIT_MS = 20_000;
+
+/** Yanıtı gelmeyen liste, kaydı yazılmış pencereyi kilitli tutmasın. Yenileme hatası gibi bekleme sonu da sessizdir. */
+class PanelQueryClient extends QueryClient {
+  override async invalidateQueries<TTaggedQueryKey extends QueryKey = QueryKey>(filters?: InvalidateQueryFilters<TTaggedQueryKey>, options?: InvalidateOptions) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((done) => { timer = setTimeout(done, REFRESH_LIMIT_MS); });
+    try {
+      await Promise.race([super.invalidateQueries(filters, options), limit]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export function makeQueryClient() {
-  return new QueryClient({
+  return new PanelQueryClient({
     mutationCache: new SharedMutationCache(),
     defaultOptions: {
+      // Bağlantı yokken bekletilen kayıt, bağlantı dönünce kişiden habersiz yazılmasın: hata hemen görünür.
+      mutations: { networkMode: 'always' },
       queries: {
         retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
         refetchOnWindowFocus: false,

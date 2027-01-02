@@ -278,6 +278,8 @@ export class AdjustDto {
   @IsOptional() @IsUUID() unitId?: string;
   @IsIn(ADJUST_REASON_KEYS, { message: 'Düzeltme nedeni seçin.' }) reasonCode!: AdjustReason;
   @IsOptional() @IsString() @Length(0, 300) note?: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class ResetDto {

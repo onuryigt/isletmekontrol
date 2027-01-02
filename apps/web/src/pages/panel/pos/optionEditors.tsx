@@ -820,7 +820,7 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-slot-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-slot-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-slot-title">{slot ? translate('Menü bölümünü düzenle') : translate('Menü bölümü ekle')}</DialogTitle>
         <DialogContent>
@@ -936,7 +936,7 @@ export function SetSlotDialog({ menu, slot, onClose, onSaved }: { menu: MenuAdmi
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>
             {slot ? translate('Kaydet') : translate('Bölümü ekle')}
           </Button>

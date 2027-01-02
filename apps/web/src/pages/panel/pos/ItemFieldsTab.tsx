@@ -101,7 +101,7 @@ function FieldDialog({ businessId, kinds, field, onClose }: { businessId: string
     save.mutate(body, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-field-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-field-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-field-title">{field ? t('Alanı düzenle') : t('Alan ekle')}</DialogTitle>
         <DialogContent>
@@ -118,7 +118,7 @@ function FieldDialog({ businessId, kinds, field, onClose }: { businessId: string
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={save.isPending}>{t('Kaydet')}</Button>
         </DialogActions>
       </form>

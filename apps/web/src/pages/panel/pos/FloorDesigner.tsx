@@ -195,7 +195,8 @@ export function FloorDesigner({ area, onDirtyChange, onPlanChange, changingPlan 
     setNotice(null);
     setBulkCheck('loading');
     // Okuma hatasında üst sayfa planı gizler ve yalnız okuma için tekrar deneme sunar.
-    await qc.invalidateQueries({ queryKey: POS_FLOOR_INVALIDATE });
+    // `invalidateQueries` beklemeyi bir süre sonra bırakır; burada plan gerçekten gelmeden kontrol açılmaz.
+    await qc.refetchQueries({ queryKey: POS_FLOOR_INVALIDATE, type: 'active' });
     setBulkCheck('review');
   };
   const save = useAccountMutation((api, body: ReturnType<typeof layoutBody>) => api.put<AreaAdmin>(`/pos/areas/${area.id}/layout`, body), POS_FLOOR_INVALIDATE);

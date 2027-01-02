@@ -468,7 +468,7 @@ function PublishDialog({ detail, onClose }: { detail: PriceVersionDetail; onClos
   };
   const total = impact.data?.total;
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="pv-publish-title">
+    <Dialog open onClose={publish.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="pv-publish-title">
       <DialogTitle id="pv-publish-title">{t('{surum} yayınla', { surum: versionTitle(v) })}</DialogTitle>
       <DialogContent>
         <RadioGroup value={mode} onChange={(e) => setMode(e.target.value as 'now' | 'later')} aria-label={t('Yayın zamanı')}>
@@ -536,7 +536,7 @@ function PublishDialog({ detail, onClose }: { detail: PriceVersionDetail; onClos
         <ErrorAlert error={publish.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={publish.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={publish.isPending}>
           {mode === 'now' ? t('Şimdi yayınla') : t('Zamanla')}
         </Button>

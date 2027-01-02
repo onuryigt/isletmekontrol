@@ -117,7 +117,7 @@ function ActionDialog({ accountId, action, onClose }: { accountId: string; actio
   const numberOk = action.kind !== 'mark' || /^[A-Z0-9]{3}\d{13}$/.test(number.trim().toUpperCase());
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{TITLES[action.kind]}</DialogTitle>
       <DialogContent>
         {done ? (
@@ -161,7 +161,7 @@ function ActionDialog({ accountId, action, onClose }: { accountId: string; actio
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{done ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose} disabled={run.isPending}>{done ? 'Kapat' : 'Vazgeç'}</Button>
         {!done && (
           <Button
             variant="contained"

@@ -188,7 +188,7 @@ function whenText(v: PriceVersion): string {
 function SettingsDrawer({ open, businessId, enabled, onClose }: { open: boolean; businessId: string; enabled: boolean; onClose(): void }) {
   const save = useAccountMutation((api, on: boolean) => api.put('/pos/price-versions/setting', { businessId, enabled: on }), PRICE_VERSIONS_INVALIDATE);
   return (
-    <Drawer anchor="right" open={open} onClose={onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 420 }, p: 2.5 }, role: 'dialog', 'aria-labelledby': 'pv-settings-title' } as object }}>
+    <Drawer anchor="right" open={open} onClose={save.isPending ? undefined : onClose} slotProps={{ paper: { sx: { width: { xs: '100%', sm: 420 }, p: 2.5 }, role: 'dialog', 'aria-labelledby': 'pv-settings-title' } as object }}>
       <Typography id="pv-settings-title" variant="h6" component="h2" sx={{ mb: 2 }}>
         {t('Fiyat versiyonu ayarları')}
       </Typography>
@@ -204,7 +204,7 @@ function SettingsDrawer({ open, businessId, enabled, onClose }: { open: boolean;
         <Box component="p" sx={{ mb: 0 }}>{t('Kapatırsanız açık taslak silinmez; buradan yayınlayabilir ya da atabilirsiniz.')}</Box>
       </Typography>
       <ErrorAlert error={save.error} />
-      <Button onClick={onClose} sx={{ mt: 2, alignSelf: 'flex-start' }}>
+      <Button onClick={onClose} disabled={save.isPending} sx={{ mt: 2, alignSelf: 'flex-start' }}>
         {t('Kapat')}
       </Button>
     </Drawer>

@@ -47,6 +47,7 @@ describe('panel isteğinin tekrarı', () => {
   let cases: Record<Name, Case>;
   let otherAccount: Case;
   let categoryId: string;
+  let shelf: { warehouseId: string; productId: string };
   let supplierId: string;
   const api = (p: { token: string }, account = A) => as(app, p.token, account.accountId);
   const post = (c: Pick<Case, 'path'>, body: object, who: { token: string } = A, account = A) => api(who, account).post(c.path).send(body);
@@ -123,6 +124,7 @@ describe('panel isteğinin tekrarı', () => {
     const soon = (hours: number) => new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + hours * 3_600_000).toISOString();
     const line = { productId: un, unitId: kg, quantity: 4 };
     const pick = (supplier: string, quantity = 2) => ({ productId: un, supplierId: supplier, quantity });
+    shelf = { warehouseId: depo, productId: hamur };
     cases = {
       ...others,
       'sabit maliyet': { path: '/finance/recurring-costs', body: { branchId: A.branchId, categoryId, name: 'Kira', amount: 50_000, schedule: 'MONTHLY', monthDays: [1] }, count: 'recurring_costs WHERE true', changed: [{ amount: 50_001 }, { monthDays: [2] }], elsewhere: { body: { branchId: branch2 } } },
@@ -301,6 +303,51 @@ describe('panel isteğinin tekrarı', () => {
     await post(c, { ...c.body, clientRequestId }).expect(201);
     const { items } = (await api(A).get('/audit-trail').query({ entityId: clientRequestId, branchId: A.branchId }).expect(200)).body;
     expect(items.map((x: any) => x.action)).toEqual(['task.created']);
+  });
+
+  it.each(['tek ürün', 'toplu'])('stok düzeltmesinin tekrarı araya giren çıkışı geri almaz (%s)', async (mode) => {
+    const single = mode === 'tek ürün';
+    const path = single ? '/stock/adjustments' : '/stock/levels/bulk-adjust';
+    const body = (quantity: number, id?: string) => ({
+      warehouseId: shelf.warehouseId, clientRequestId: id,
+      ...(single ? { productId: shelf.productId, newQuantity: quantity, reasonCode: 'COUNT_DIFF' } : { reason: 'COUNT_DIFF', lines: [{ productId: shelf.productId, quantity }] }),
+    });
+    const send = (quantity: number, id?: string, who: { token: string } = A) => api(who).post(path).send(body(quantity, id));
+    const level = async () => Number((await db.query('SELECT quantity FROM stock_levels WHERE warehouse_id = $1 AND product_id = $2', [shelf.warehouseId, shelf.productId])).rows[0].quantity);
+    await send(10).expect((r) => expect([r.status < 300, r.body.message]).toEqual([true, undefined]));
+    for (const first of [50, 46]) { // ikincisinde ilk istekte fark çıkmaz
+      const id = randomUUID();
+      if (first === 46) expect(await level()).toBe(46);
+      const a = await send(first, id);
+      expect([a.status < 300, a.body.message, a.body.duplicate]).toEqual([true, undefined, undefined]);
+      const all = await Promise.all([1, 2, 3].map(() => send(first, id)));
+      for (const r of all) expect(r.body).toEqual({ ...a.body, duplicate: true });
+      await send(first === 50 ? 46 : 40).expect((r) => expect(r.status).toBeLessThan(300)); // arada mal çıktı
+      expect((await send(first, id)).body).toEqual({ ...a.body, duplicate: true });
+      expect(await level()).toBe(first === 50 ? 46 : 40);
+      const other = await send(first + 1, id);
+      expect([other.status, other.body.code]).toEqual([409, 'REQUEST_ID_REUSED']);
+      expect((await send(first, id, outsider)).status).toBe(403);
+      if (first === 50) {
+        await db.query("UPDATE audit_logs SET created_at = created_at - interval '3 days' WHERE account_id = $1", [A.accountId]);
+        expect((await send(first, id)).body.code).toBe('REQUEST_ID_REUSED');
+        expect(await level()).toBe(46);
+      }
+    }
+  });
+
+  it('gün içi talebin tekrarı, ilki yanıtlandıktan sonra da yeni talep açmaz', async () => {
+    const path = '/operational-requests', clientRequestId = randomUUID();
+    const body = { kind: 'LATE_EXCUSE', minutes: 20, note: 'Vapur iptal', clientRequestId };
+    const rows = async () => (await db.query('SELECT count(*)::int n FROM operational_requests WHERE account_id = $1', [A.accountId])).rows[0].n;
+    const all = await Promise.all([1, 2, 3].map(() => api(staff).post(path).send(body)));
+    expect(all.map((r) => [r.status, r.body.id])).toEqual(Array(3).fill([201, clientRequestId]));
+    await api(A).post(`${path}/${clientRequestId}/decide`).send({ decision: 'APPROVED' }).expect((r) => expect([r.status < 300, r.body.message]).toEqual([true, undefined]));
+    expect((await api(staff).post(path).send(body).expect(201)).body).toMatchObject({ id: clientRequestId, status: 'APPROVED', duplicate: true });
+    expect((await api(staff).post(path).send({ ...body, minutes: 30 }).expect(409)).body.code).toBe('REQUEST_ID_REUSED');
+    expect(await rows()).toBe(1);
+    await api(staff).post(path).send({ ...body, clientRequestId: randomUUID() }).expect(201);
+    expect(await rows()).toBe(2);
   });
 
   it('iptal edilen siparişin, talebin, iş emrinin ve arşivlenen sabit maliyetin tekrarı 409 alır', async () => {

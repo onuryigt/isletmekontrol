@@ -58,7 +58,7 @@ function NewRelease({ list, onClose }: { list: AdminList; onClose: () => void })
     setF((v) => ({ ...v, productKey: key, ...(known ? { platform: known.platform, name: known.name, requiredSku: known.requiredSku ?? '' } : {}) }));
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="new-release">
+    <Dialog open onClose={create.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="new-release">
       <DialogTitle id="new-release">Yeni sürüm taslağı</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -78,7 +78,7 @@ function NewRelease({ list, onClose }: { list: AdminList; onClose: () => void })
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose} disabled={create.isPending}>Vazgeç</Button>
         <Button variant="contained" disabled={create.isPending} onClick={() => create.mutate()}>Taslağı kaydet</Button>
       </DialogActions>
     </Dialog>
@@ -196,7 +196,7 @@ export function PlatformDownloadsPage() {
         </Box>
       )}
       {creating && list.data && <NewRelease list={list.data} onClose={() => setCreating(false)} />}
-      <Dialog open={!!withdrawing} onClose={() => setWithdrawing(null)} aria-labelledby="withdraw-title" fullWidth maxWidth="xs">
+      <Dialog open={!!withdrawing} onClose={act.isPending ? undefined : () => setWithdrawing(null)} aria-labelledby="withdraw-title" fullWidth maxWidth="xs">
         <DialogTitle id="withdraw-title">Sürümü geri çek</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 2 }}>
@@ -205,7 +205,7 @@ export function PlatformDownloadsPage() {
           <TextField label="Gerekçe" value={reason} onChange={(e) => setReason(e.target.value)} fullWidth required />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setWithdrawing(null)}>Vazgeç</Button>
+          <Button onClick={() => setWithdrawing(null)} disabled={act.isPending}>Vazgeç</Button>
           <Button color="error" variant="contained" disabled={reason.trim().length < 5 || act.isPending} onClick={() => withdrawing && act.mutate({ r: withdrawing, action: 'withdraw' })}>
             Geri çek
           </Button>

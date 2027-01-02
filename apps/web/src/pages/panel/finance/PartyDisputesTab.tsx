@@ -206,7 +206,7 @@ export function DisputeMailBox({ dispute, canSend }: { dispute: InvoiceDispute; 
         </Stack>
       )}
       {open && (
-        <Dialog open onClose={() => setOpen(false)} fullWidth maxWidth="xs">
+        <Dialog open onClose={email.isPending ? undefined : () => setOpen(false)} fullWidth maxWidth="xs">
           <DialogTitle>{t('İtirazı tedarikçiye gönder')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -216,7 +216,7 @@ export function DisputeMailBox({ dispute, canSend }: { dispute: InvoiceDispute; 
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>{t('Vazgeç')}</Button>
+            <Button onClick={() => setOpen(false)} disabled={email.isPending}>{t('Vazgeç')}</Button>
             <Button variant="contained" disabled={email.isPending} onClick={() => email.mutate(to.trim() ? { to: to.trim() } : {}, { onSuccess: () => setOpen(false) })}>
               {t('Gönder')}
             </Button>

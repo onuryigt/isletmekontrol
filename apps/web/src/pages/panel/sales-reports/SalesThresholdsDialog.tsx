@@ -105,7 +105,7 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
     />
   );
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="thresholds-title">
+    <Dialog open={open} onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="thresholds-title">
       <DialogTitle id="thresholds-title">{translate('Satış raporu eşikleri')}</DialogTitle>
       <DialogContent>
         {thresholds.isLoading && <Loading rows={4} />}
@@ -187,7 +187,7 @@ export function SalesThresholdsDialog({ open, onClose, labels }: { open: boolean
         <ErrorAlert error={save.error} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{manage ? translate('Vazgeç') : translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{manage ? translate('Vazgeç') : translate('Kapat')}</Button>
         {manage && (
           <Button variant="contained" disabled={!input || save.isPending} onClick={() => void submit()}>
             {translate('Kaydet')}

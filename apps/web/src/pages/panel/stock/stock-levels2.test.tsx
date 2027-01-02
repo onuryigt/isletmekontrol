@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { MyAccess } from '../../../api/types';
-import { BRANCH_ID, BUSINESS_ID, type FakeRequest } from '../../../test/fakeApi';
+import { BRANCH_ID, BUSINESS_ID, type FakeRequest, reply } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { baseRoutes, G, KG, levels, productList, signedIn, stockAccess, WH_MAIN } from './fixtures';
 import type { BranchLevels, CrossBranchCritical, StockMatrix } from './levels2';
@@ -60,10 +60,11 @@ const singleAccess = (): MyAccess => {
 
 describe('stok durumu: düzenleme modu', () => {
   it('değişen satır vurgulanır; tek gerekçeyle tek toplu düzeltme gönderilir', async () => {
+    let lost = true;
     const user = userEvent.setup();
     const { api } = renderApp(`/panel/stok/durum?depo=${WH_MAIN}`, {
       ...signedIn,
-      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'POST /stock/levels/bulk-adjust': { batchId: 'b-1', lineCount: 1, changedCount: 1, totalDifference: -500 } },
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'POST /stock/levels/bulk-adjust': () => (lost ? reply(504, {}) : { batchId: 'b-1', lineCount: 1, changedCount: 1, totalDifference: -500 }) },
     });
     await screen.findByRole('table', { name: 'Stok durumu' });
     await user.click(screen.getByRole('switch', { name: 'Düzenleme modu' }));
@@ -84,8 +85,12 @@ describe('stok durumu: düzenleme modu', () => {
     await user.click(within(dialog).getByLabelText(/Düzeltme nedeni/));
     await user.click(await screen.findByRole('option', { name: 'Sayım farkı' }));
     await user.click(within(dialog).getByRole('button', { name: '1 satırı kaydet' }));
-    await waitFor(() => expect(api.find('POST', '/stock/levels/bulk-adjust')).toHaveLength(1));
-    expect(api.find('POST', '/stock/levels/bulk-adjust')[0].body).toEqual({ warehouseId: WH_MAIN, reason: 'COUNT_DIFF', lines: [{ productId: 'p-un', quantity: 2000 }] });
+    expect(await within(dialog).findByText(/ikinci kayıt açılmaz/)).toBeInTheDocument();
+    lost = false;
+    await user.click(within(dialog).getByRole('button', { name: '1 satırı kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/stock/levels/bulk-adjust')).toHaveLength(2));
+    const [first, second] = api.find('POST', '/stock/levels/bulk-adjust').map((c) => c.body as { clientRequestId: string });
+    expect(second).toEqual({ clientRequestId: first.clientRequestId, warehouseId: WH_MAIN, reason: 'COUNT_DIFF', lines: [{ productId: 'p-un', quantity: 2000 }] });
     expect(await screen.findByText('1 satır tek toplu düzeltme olarak kaydedildi.')).toBeInTheDocument();
   });
 

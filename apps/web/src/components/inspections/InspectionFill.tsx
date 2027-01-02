@@ -453,7 +453,7 @@ export function InspectionFill({ inspection, onCompleted }: { inspection: Inspec
           </Box>
         </Stack>
       </Card>
-      <Dialog open={confirm} onClose={() => setConfirm(false)} maxWidth="xs" fullWidth>
+      <Dialog open={confirm} onClose={complete.isPending ? undefined : () => setConfirm(false)} maxWidth="xs" fullWidth>
         <DialogTitle>{translate('Denetim tamamlansın mı?')}</DialogTitle>
         <DialogContent>
           <Stack spacing={1}>
@@ -467,7 +467,7 @@ export function InspectionFill({ inspection, onCompleted }: { inspection: Inspec
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirm(false)}>{translate('Vazgeç')}</Button>
+          <Button onClick={() => setConfirm(false)} disabled={complete.isPending}>{translate('Vazgeç')}</Button>
           <Button variant="contained" onClick={submit} disabled={complete.isPending}>
             {translate('Tamamla')}
           </Button>

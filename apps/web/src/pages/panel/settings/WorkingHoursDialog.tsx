@@ -21,15 +21,16 @@ export { daysFromRows, rowsFromDays };
 
 export function WorkingHoursDialog({ branchId, onClose }: { branchId: string; onClose(): void }) {
   const hours = useBranchWorkingHours(branchId);
+  const [saving, setSaving] = useState(false);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open onClose={saving ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t('Çalışma saatleri|şube')}{hours.data ? `: ${hours.data.branchName}` : ''}</DialogTitle>
       {hours.isPending ? (
         <DialogContent>
           <Loading rows={4} />
         </DialogContent>
       ) : hours.data ? (
-        <WorkingHoursForm data={hours.data} onClose={onClose} />
+        <WorkingHoursForm data={hours.data} onClose={onClose} onSaving={setSaving} />
       ) : (
         <DialogContent>
           <ErrorAlert error={hours.error} />
@@ -39,7 +40,7 @@ export function WorkingHoursDialog({ branchId, onClose }: { branchId: string; on
   );
 }
 
-function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose(): void }) {
+function WorkingHoursForm({ data, onClose, onSaving }: { data: BranchWorkingHours; onClose(): void; onSaving(on: boolean): void }) {
   const [rows, setRows] = useState<Row[]>(() => rowsFromDays(data.days));
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BranchWorkingHours | null>(null);
@@ -47,6 +48,10 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
   useEffect(() => setHoliday(null), [data]);
   useEffect(() => setRows(rowsFromDays(data.days)), [data]);
   const save = useAccountMutation<WorkingDay[], BranchWorkingHours>((api, days) => api.put(`/branches/${data.branchId}/working-hours`, { days }), SETTINGS_KEYS);
+  useEffect(() => {
+    onSaving(save.isPending);
+    return () => onSaving(false);
+  }, [onSaving, save.isPending]);
   const view = result ?? data;
 
   function submit() {
@@ -98,7 +103,7 @@ function WorkingHoursForm({ data, onClose }: { data: BranchWorkingHours; onClose
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{result ? t('Kapat') : t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{result ? t('Kapat') : t('Vazgeç')}</Button>
         {data.canEdit && (
           <Button variant="contained" onClick={submit} disabled={save.isPending}>
             {t('Kaydet')}
