@@ -24,6 +24,7 @@ import { ACTION_PERMISSION, APPROVAL_ACTION_LABEL, APPROVAL_ACTIONS, ApprovalAct
 import { CreateDiscountDto, CreatePromotionDto, UpdatePromotionDto, CreateReasonDto, OpsLogQueryDto, PutLimitsDto, PutPolicyDto, PutRulesDto, UpdateDiscountDto, UpdateReasonDto } from './ops.dto';
 import type { StaffCtx } from './pos-auth.service';
 import { canApproveHere } from './pin-check';
+import { readReasonSuggestions, REASON_DAYS } from './reason-suggestions';
 import { approverPool, approversFor, canApprove, dailyUse, opsPolicy, pinHolders, reasonOptions } from './ticket-ops';
 import { resolveRule, suspiciousFlags } from './approvals';
 import { readableBranches } from './readable-branches';
@@ -36,7 +37,7 @@ import { methodRestricted } from './payment-methods.service';
 import { autoPromotions } from './promo-ops';
 import { maskCustomer } from '../sales/customer-ref';
 import { tmsg } from '../i18n/msg';
-import { escapeLike } from '../db/tr-search';
+import { escapeLike, foldTr } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
 
 const PERM = 'POS_MANAGE';
@@ -198,6 +199,7 @@ export class PosOpsService {
         /** POS-4b: sebep türünün listesi nerede tutuluyor (WASTE: stok zayi nedenleri). */
         reasonSources: REASON_SOURCES,
         /** Kendi listesi olmayan türde terminalde geçen hazır liste. */
+        reasonSuggestions: true as const,
         defaultReasons: Object.fromEntries(REASON_KINDS.map((k) => [k, k === 'WASTE' ? DEFAULT_WASTE_REASONS.map((r) => r.name) : defaultReasonOptions(k).map((o) => o.name)])),
         /** Kategoriye göre oranı olan indirimde en çok tutar kullanılabilir. */
         discountRateCap: true,
@@ -275,6 +277,7 @@ export class PosOpsService {
         await this.notify(tx, dto.businessId);
         return { id: w.id };
       }
+      if (dto.keepDefaults) await this.keepDefaults(tx, access, dto.businessId, dto.kind);
       const clash = await tx.posReason.findFirst({ where: { businessId: dto.businessId, kind: dto.kind, archivedAt: null, name: { equals: escapeLike(dto.name), mode: 'insensitive' } } });
       if (clash) throw bad('POS_REASON_EXISTS', tmsg('Bu sebep zaten var.'));
       const max = await tx.posReason.aggregate({ where: { businessId: dto.businessId, kind: dto.kind }, _max: { sortOrder: true } });
@@ -283,6 +286,26 @@ export class PosOpsService {
       await this.notify(tx, dto.businessId);
       return { id: r.id };
     });
+  }
+
+  /** Açık sebebi olmayan türe hazır listeyi yazar; aynı adlı arşivdeki kayıt varsa o açılır. */
+  private async keepDefaults(tx: Tx, access: Access, businessId: string, kind: ReasonKind) {
+    const rows = await tx.posReason.findMany({ where: { businessId, kind } });
+    if (rows.some((r) => !r.archivedAt)) return;
+    for (const [sortOrder, { name, needsNote }] of defaultReasonOptions(kind).entries()) {
+      const old = rows.find((r) => foldTr(r.name) === foldTr(name));
+      if (old) await tx.posReason.update({ where: { id: old.id }, data: { archivedAt: null, sortOrder } });
+      else await tx.posReason.create({ data: { accountId: access.accountId, businessId, kind, name, needsNote, sortOrder } });
+    }
+  }
+
+  reasonSuggestions(access: Access, businessId: string) {
+    return this.db.run(access, async (tx) => {
+      this.assert(access, businessId);
+      await this.business(tx, businessId);
+      const { timezone } = await tx.business.findUniqueOrThrow({ where: { id: businessId }, select: { timezone: true } });
+      return { days: REASON_DAYS, ...await readReasonSuggestions(tx, { accountId: access.accountId, businessId, timezone }) };
+    }, { timeoutMs: 20_000 });
   }
 
   updateReason(access: Access, id: string, dto: UpdateReasonDto) {

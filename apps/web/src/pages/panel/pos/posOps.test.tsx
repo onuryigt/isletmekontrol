@@ -223,6 +223,27 @@ describe('işlem kuralları sayfası', () => {
     expect(api.find('POST', '/pos/ops/reasons/defaults/VOID')[0].query.get('businessId')).toBe(BUSINESS_ID);
   });
 
+  it('"Diğer" diye sık yazılanı türünün listesine ekler, hiç seçilmeyenleri arşivler; eski sunucuya sormaz', async () => {
+    const user = userEvent.setup();
+    const show = (known: boolean) => renderApp(`${RULES}?sekme=sebepler`, { ...signedIn, routes: routes({
+      'GET /pos/ops': { ...ops(), ...(known ? { reasonSuggestions: true } : {}) },
+      'GET /pos/ops/reasons/suggestions': { days: 90, suggestions: [{ kind: 'VOID', text: 'yanlış masa', uses: 14, days: 9 }], unused: [{ id: 'r1', kind: 'TREAT', name: 'Gecikme telafisi' }] },
+      'POST /pos/ops/reasons': reply(201, { id: 'r9' }), 'PATCH /pos/ops/reasons/r1': { ok: true },
+    }) });
+    const { api, unmount } = show(true);
+    await user.click(await screen.findByRole('button', { name: '"yanlış masa" açıklamasını İptal sebeplerine ekle' }));
+    await waitFor(() => expect(api.find('POST', '/pos/ops/reasons')[0]?.body).toEqual({ businessId: BUSINESS_ID, kind: 'VOID', name: 'yanlış masa', needsNote: false, keepDefaults: true }));
+    expect(screen.getByText(/9 günde 14 kez/)).toBeInTheDocument();
+    expect(screen.getByText(/hiç seçilmeyen sebepler: Gecikme telafisi \(İkram\)/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hepsini arşivle' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Hepsini arşivle' }));
+    await waitFor(() => expect(api.find('PATCH', '/pos/ops/reasons/r1')[0]?.body).toEqual({ archived: true }));
+    unmount();
+    const old = show(false);
+    await screen.findByRole('list', { name: 'İptal: hazır sebepler' });
+    expect(old.api.find('GET', '/pos/ops/reasons/suggestions')).toEqual([]);
+  });
+
   it('sebep listesinde ekleme, açıklama isteği, sıralama, arşiv ve geri alma', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(`${RULES}?sekme=sebepler`, {
