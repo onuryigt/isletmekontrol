@@ -68,7 +68,7 @@ function StartDialog({ data, onClose }: { data: NonNullable<ReturnType<typeof us
   const start = useAccountMutation((api, body: object) => api.post<{ id: string }>('/inspections', body), INSPECTION_INVALIDATE);
   const valid = !!branchId && forms.some((f) => f.id === formId);
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={start.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <DialogTitle>{t('Denetim başlat')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -92,7 +92,7 @@ function StartDialog({ data, onClose }: { data: NonNullable<ReturnType<typeof us
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={start.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={!valid || start.isPending} onClick={() => start.mutate({ branchId, formId, start: true }, { onSuccess: (r) => navigate(staffInspectionPath(r.id)) })}>
           {t('Başlat')}
         </Button>

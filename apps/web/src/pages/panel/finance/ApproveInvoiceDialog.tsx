@@ -50,7 +50,7 @@ export function ApproveInvoiceDialog(props: {
     setAgreementSeenKey('');
   }, [props.open]);
   return (
-    <Dialog open={props.open} onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open={props.open} onClose={props.busy ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Belge onaylansın mı?')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />
@@ -111,7 +111,7 @@ export function ApproveInvoiceDialog(props: {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={props.busy || (props.purchase && dev.isLoading) || (needsAck && !seen) || (orders.length > 0 && !separate) || (agreement.length > 0 && !agreementSeen)} onClick={() => props.onConfirm(seen, separate, agreementSeen)}>
           {t('Onayla')}
         </Button>

@@ -166,7 +166,7 @@ describe('giriş-çıkış: talepler', () => {
     await userEvent.type(within(dialog).getByLabelText(/Neden/), 'Vapur iptal');
     await userEvent.click(send);
     await waitFor(() => expect(api.find('POST', '/operational-requests')).toHaveLength(1));
-    expect(api.find('POST', '/operational-requests')[0].body).toEqual({ kind: 'LATE_EXCUSE', minutes: 20, note: 'Vapur iptal', branchId: BRANCH_ID });
+    expect(api.find('POST', '/operational-requests')[0].body).toEqual({ clientRequestId: expect.any(String), kind: 'LATE_EXCUSE', minutes: 20, note: 'Vapur iptal', branchId: BRANCH_ID });
   });
 
   it('taleplerini durumuyla listeler; bekleyeni geri çeker; içerideyken ek mola ister', async () => {

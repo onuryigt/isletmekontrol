@@ -714,7 +714,8 @@ function SubscribeCard({ o }: { o: BillingOverview }) {
             o.provider.testMode ? t('Test ödemesi: para çekilmez.') : '',
           ].filter(Boolean).join(' ')}
         confirmLabel={t('Öde ve başlat')}
-        busy={!ready || stale}
+        busy={checkout.isPending}
+        blocked={!ready || stale}
         error={stale ? new Error(t('Tutar değişti. Pencereyi kapatıp yeni tutarı kontrol edin.')) : checkout.error}
         onConfirm={pay}
         onClose={() => {
@@ -882,7 +883,8 @@ function ManageCard({ o }: { o: BillingOverview }) {
             : t('Şube sayısı {day} tarihinden itibaren {branches} olacak. Bu dönem {branchLimit} şube kullanmaya devam edersiniz.', { day: day(s.currentPeriodEnd), branches, branchLimit: s.branchLimit })
         }
         confirmLabel={increase ? t('Öde ve artır') : t('Kaydet')}
-        busy={changeBranches.isPending || !!changed || (increase && !validCap)}
+        busy={changeBranches.isPending}
+        blocked={!!changed || (increase && !validCap)}
         error={previewError ?? changeBranches.error}
         onConfirm={() =>
           changeBranches.mutate(branches, {
@@ -907,7 +909,8 @@ function ManageCard({ o }: { o: BillingOverview }) {
           .filter(Boolean)
           .join(' ')}
         confirmLabel={added.length ? t('Öde ve ekle') : t('Kaydet')}
-        busy={changeModules.isPending || !!changed || (!!added.length && !validCap)}
+        busy={changeModules.isPending}
+        blocked={!!changed || (!!added.length && !validCap)}
         error={previewError ?? changeModules.error}
         onConfirm={() =>
           changeModules.mutate(mods, {

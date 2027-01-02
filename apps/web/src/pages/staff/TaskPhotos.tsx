@@ -80,9 +80,9 @@ function PhotoThumb({ task, photo, canRemove, small }: { task: Task; photo: Task
           <Typography variant="caption">{t('Foto')}</Typography>
         )}
       </ButtonBase>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth slotProps={{ paper: { 'aria-label': t('Fotoğraf') } }}>
+      <Dialog open={open} onClose={remove.isPending ? undefined : () => setOpen(false)} maxWidth="md" fullWidth slotProps={{ paper: { 'aria-label': t('Fotoğraf') } }}>
         <DialogContent sx={{ p: 1, position: 'relative' }}>
-          <IconButton aria-label={t('Kapat')} onClick={() => setOpen(false)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
+          <IconButton aria-label={t('Kapat')} onClick={() => setOpen(false)} disabled={remove.isPending} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'background.paper' }}>
             <CloseIcon />
           </IconButton>
           {loading && <Box sx={{ p: 3, textAlign: 'center' }}><CircularProgress size={24} /></Box>}

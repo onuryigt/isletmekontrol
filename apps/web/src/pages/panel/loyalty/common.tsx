@@ -149,7 +149,7 @@ export function MemberCreateDialog({
     create.mutate({ businessId, ...(branchId ? { branchId } : {}), name: name.trim(), phone: phone.trim() || null, consent: true }, { onSuccess: (m) => (onCreated ? onCreated(m) : onClose()) });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="member-create-title">
+    <Dialog open onClose={create.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="member-create-title">
       <DialogTitle id="member-create-title">{t('Üye kaydet')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -172,7 +172,7 @@ export function MemberCreateDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={create.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={create.isPending}>
           {t('Üyeyi kaydet')}
         </Button>

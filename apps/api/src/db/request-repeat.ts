@@ -69,7 +69,7 @@ export async function seenRequest(tx: Tx, access: Access, key: RequestKey | unde
 const KEYED: readonly string[] = [
   'Expense', 'StaffLedgerEntry', 'LedgerInvoice', 'OtherPayment', 'FranchiseLedgerEntry', 'LoyaltyTransaction', 'LoyaltyAdjustRequest',
   'PosStaffPointTx', 'BonusPointAdjustment', 'ChannelSettlement', 'FixedAsset', 'ShiftHandover', 'PurchaseOrder', 'PurchaseRequest', 'RecurringCost', 'ProductionWorkOrder',
-  'OvertimeRecord', 'OpenShift', 'Task', 'StockProductRequest', 'LeaveBalanceAdjustment', 'LedgerPaymentPromise',
+  'OvertimeRecord', 'OpenShift', 'Task', 'StockProductRequest', 'LeaveBalanceAdjustment', 'LedgerPaymentPromise', 'OperationalRequest',
 ] satisfies Prisma.ModelName[];
 
 /** Tek istek birden çok kayıt açıyorsa (`index` 0'dan) ilki isteğin kimliğini, ötekiler ondan türeyeni alır: tekrar hepsini bulur. */

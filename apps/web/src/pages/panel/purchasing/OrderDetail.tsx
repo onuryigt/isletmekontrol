@@ -445,7 +445,7 @@ function ExternalNotice({ external: e, open }: { external: ExternalOrderStatus; 
 function UnmatchDialog({ received, busy, error, onClose, onConfirm }: { received: boolean; busy: boolean; error: unknown; onClose(): void; onConfirm(stock: 'KEEP' | 'RELEASE'): void }) {
   const [release, setRelease] = useState(false);
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Eşlemeyi kaldır')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -465,7 +465,7 @@ function UnmatchDialog({ received, busy, error, onClose, onConfirm }: { received
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{t('Vazgeç')}</Button>
         <Button color="error" variant="contained" disabled={busy} onClick={() => onConfirm(release ? 'RELEASE' : 'KEEP')}>
           {t('Eşlemeyi kaldır')}
         </Button>

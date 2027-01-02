@@ -144,26 +144,29 @@ export function ConfirmDialog(props: {
   text: string;
   confirmLabel: string;
   danger?: boolean;
+  /** İşlem sürüyor: pencere de kapanmaz. */
   busy?: boolean;
+  /** Onaylanamaz ama kişi vazgeçebilir (ör. tutar bu arada değişti). */
+  blocked?: boolean;
   error?: unknown;
   onConfirm(): void;
   onClose(): void;
 }) {
   const close = useSteadyClose(props.open, props.onClose);
   return (
-    <Dialog open={props.open} onClose={close} maxWidth="xs" fullWidth>
+    <Dialog open={props.open} onClose={props.busy ? undefined : close} maxWidth="xs" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />
         <DialogContentText>{props.text}</DialogContentText>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{t('Vazgeç')}</Button>
         <Button
           variant="contained"
           color={props.danger ? 'error' : 'primary'}
           onClick={props.onConfirm}
-          disabled={props.busy}
+          disabled={props.busy || props.blocked}
         >
           {props.confirmLabel}
         </Button>

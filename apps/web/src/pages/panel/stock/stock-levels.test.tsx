@@ -58,10 +58,11 @@ describe('stok durumu', () => {
   });
 
   it('satırdan düzeltme gerekçe ister ve hareket olarak kaydedilir', async () => {
+    let lost = true;
     const user = userEvent.setup();
     const { api } = renderApp('/panel/stok/durum', {
       ...signedIn,
-      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'POST /stock/adjustments': { changed: true, movementId: 'm-9', quantity: 2000, difference: -500 } },
+      routes: { ...baseRoutes(stockAccess()), 'GET /stock/levels': levels(), 'POST /stock/adjustments': () => (lost ? reply(504, {}) : { changed: true, movementId: 'm-9', quantity: 2000, difference: -500 }) },
     });
     await screen.findByRole('table', { name: 'Stok durumu' });
     await user.click(screen.getByRole('button', { name: 'Un: miktarı düzelt' }));
@@ -80,8 +81,13 @@ describe('stok durumu', () => {
     await user.click(within(dialog).getByLabelText(/Açıklama/));
     await user.paste('Çuval yırtıldı');
     await user.click(within(dialog).getByRole('button', { name: 'Düzeltmeyi kaydet' }));
-    await waitFor(() => expect(api.find('POST', '/stock/adjustments')).toHaveLength(1));
-    expect(api.find('POST', '/stock/adjustments')[0].body).toEqual({ warehouseId: WH_MAIN, productId: 'p-un', newQuantity: 2, unitId: 'u-kg', reasonCode: 'OTHER', note: 'Çuval yırtıldı' });
+    // Yanıt kayboldu: aynı istek kimliğiyle yeniden gider, araya giren satış geri alınmaz.
+    expect(await within(dialog).findByText(/ikinci kayıt açılmaz/)).toBeInTheDocument();
+    lost = false;
+    await user.click(within(dialog).getByRole('button', { name: 'Düzeltmeyi kaydet' }));
+    await waitFor(() => expect(api.find('POST', '/stock/adjustments')).toHaveLength(2));
+    const [first, second] = api.find('POST', '/stock/adjustments').map((c) => c.body as { clientRequestId: string });
+    expect(second).toEqual({ clientRequestId: first.clientRequestId, warehouseId: WH_MAIN, productId: 'p-un', newQuantity: 2, unitId: 'u-kg', reasonCode: 'OTHER', note: 'Çuval yırtıldı' });
   });
 
   it('depoyu sıfırlama yazılı onay ve gerekçe olmadan gönderilemez', async () => {

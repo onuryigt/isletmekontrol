@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HrMetric, HrScoreReport, HrScoreRow, HrScoreSettings } from '../../api/phase54';
 import { fmtScore, hrPeriod, scoreTone } from '../../lib/phase54';
-import { ACCOUNT_ID, business, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
+import { gate, ACCOUNT_ID, business, ownerAccess, reply, signedInRoutes, staffAccess } from '../../test/fakeApi';
 import { renderApp } from '../../test/render';
 import { factText } from './HrScorePage';
 
@@ -86,10 +86,11 @@ describe('İK karnesi', () => {
     expect(await screen.findByText('En az 3 vardiyası olan kimse yok.')).toBeInTheDocument();
   });
 
-  it('ağırlıkları doğrular ve kaydeder', async () => {
+  it('ağırlıkları doğrular ve kaydeder; kayıt sürerken pencere kapanmaz', async () => {
+    const held = gate(settings());
     const { api } = renderApp('/panel/ik-karnesi?ayarlar=1', {
       ...signedIn,
-      routes: { ...signedInRoutes(ownerAccess()), 'GET /hr-score': report(), 'GET /hr-score/settings': settings(), 'PUT /hr-score/settings': settings() },
+      routes: { ...signedInRoutes(ownerAccess()), 'GET /hr-score': report(), 'GET /hr-score/settings': settings(), 'PUT /hr-score/settings': held.route },
     });
     const dialog = await screen.findByRole('dialog', { name: 'İK karnesi ayarları' });
     const punctuality = await within(dialog).findByLabelText('Dakiklik');
@@ -105,6 +106,12 @@ describe('İK karnesi', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(api.find('PUT', '/hr-score/settings')).toHaveLength(1));
     expect(api.find('PUT', '/hr-score/settings')[0].body).toEqual({ businessId: business.id, weights: { ...weights, punctuality: 40 }, graceMinutes: 5, staffCanSee: true });
+    expect(within(dialog).getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
+    await userEvent.keyboard('{Escape}');
+    await new Promise((r) => setTimeout(r, 400));
+    expect(dialog).toBeInTheDocument();
+    held.open();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
   it('çalışan kendi karnesini görür; işletme kapattıysa bunu söyler', async () => {

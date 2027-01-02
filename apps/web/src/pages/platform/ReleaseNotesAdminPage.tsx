@@ -195,7 +195,7 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
   });
   const field = <K extends keyof Draft>(k: K) => (v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{note ? 'Yeniliği düzenle' : 'Yeni yenilik notu'}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
@@ -316,7 +316,7 @@ function NoteDialog({ note, onClose }: { note: AdminNote | null; onClose(): void
         </Grid>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose} disabled={save.isPending}>Vazgeç</Button>
         <Button variant="contained" disabled={save.isPending || !d.title.trim() || !d.summary.trim() || !d.body.trim() || (d.breaking && !d.effectiveAt) || (!!d.banner && !d.bannerUntil)} onClick={() => save.mutate()}>
           Kaydet
         </Button>
@@ -334,7 +334,7 @@ function PublishDialog({ note, onClose }: { note: AdminNote; onClose(): void }) 
     onSuccess: () => qc.invalidateQueries({ queryKey: ['platform', 'release-notes'] }),
   });
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={publish.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>Yayınla: {note.title}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={publish.error} />
@@ -353,7 +353,7 @@ function PublishDialog({ note, onClose }: { note: AdminNote; onClose(): void }) 
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{publish.data ? 'Kapat' : 'Vazgeç'}</Button>
+        <Button onClick={onClose} disabled={publish.isPending}>{publish.data ? 'Kapat' : 'Vazgeç'}</Button>
         {!publish.data && (
           <Button variant="contained" disabled={publish.isPending} onClick={() => publish.mutate()}>
             Yayınla

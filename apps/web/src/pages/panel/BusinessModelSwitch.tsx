@@ -40,7 +40,7 @@ export function BusinessModelDialog({ to, busy, error, onConfirm, onClose }: {
 }) {
   const text = CHANGES[to];
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="business-model-title">
+    <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="business-model-title">
       <DialogTitle id="business-model-title">{t(text.title)}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={error} />
@@ -49,7 +49,7 @@ export function BusinessModelDialog({ to, busy, error, onConfirm, onClose }: {
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{t('Vazgeç')}</Button>
         <Button variant="contained" onClick={onConfirm} disabled={busy}>{t(text.confirm)}</Button>
       </DialogActions>
     </Dialog>

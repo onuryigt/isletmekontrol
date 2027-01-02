@@ -134,7 +134,7 @@ export function ComplaintTemplatesPanel({ branchId }: { branchId: string }) {
       </Card>)}
     </Stack>
     {editing && <TemplateDialog branchId={branchId} template={editing === 'new' ? null : editing} canBusiness={q.data.canBusiness} placeholders={q.data.placeholders} close={() => edit(null)} />}
-    <ConfirmDialog open={!!removing} title={translate('Şablonu sil')} danger busy={save.busy} confirmLabel={translate('Sil')}
+    <ConfirmDialog open={!!removing} title={translate('Şablonu sil')} danger blocked={save.busy} confirmLabel={translate('Sil')}
       text={translate('“{sablon}” kalıcı olarak silinecek. Daha önce bu şablonla yazılmış açıklamalar değişmez. Yalnız gizlemek istiyorsanız arşivleyin.', { sablon: removing?.name ?? '' })}
       onClose={() => remove(null)} onConfirm={async () => { const t = removing; remove(null); if (t) await save.run(a => a.delete(base + '/' + t.id), translate('Şablon silindi.')); }} />
   </Stack>;
@@ -144,7 +144,7 @@ function TemplateDialog({ branchId, template, canBusiness, placeholders, close }
   const save = useSave();
   const [f, set] = useState({ name: template?.name ?? '', usage: template?.usage ?? 'ANY', category: template?.category ?? '', scope: template?.scope ?? 'BRANCH', body: template?.body ?? '' });
   const title = template ? translate('Şablonu düzenle') : translate('Yeni yanıt şablonu');
-  return <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="complaint-template">
+  return <Dialog open onClose={save.busy ? undefined : close} fullWidth maxWidth="sm" aria-labelledby="complaint-template">
     <DialogTitle id="complaint-template">{title}</DialogTitle>
     <DialogContent>
       <Stack spacing={2} sx={{ pt: 1 }}>
@@ -175,7 +175,7 @@ function TemplateDialog({ branchId, template, canBusiness, placeholders, close }
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={close}>{translate('Vazgeç')}</Button>
+      <Button onClick={close} disabled={save.busy}>{translate('Vazgeç')}</Button>
       <Button variant="contained" disabled={save.busy || !f.name.trim() || !f.body.trim()} onClick={async () => {
         const body = { name: f.name, usage: f.usage, category: f.category || null, scope: f.scope, body: f.body };
         const base = '/pos/complaints/' + branchId + '/templates';

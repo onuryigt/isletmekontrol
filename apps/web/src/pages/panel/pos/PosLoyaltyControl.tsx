@@ -121,14 +121,14 @@ function AdjustRequests({ businessId, type }: { businessId: string; type: string
         </TableRow>)}</TableBody>
       </Table>
     </TableContainer>}
-    {decide && <Dialog open onClose={() => setDecide(null)} fullWidth maxWidth="xs">
+    {decide && <Dialog open onClose={act.isPending ? undefined : () => setDecide(null)} fullWidth maxWidth="xs">
       <DialogTitle>{decide.approve ? translate('Düzeltmeyi onayla') : decide.row.mine ? translate('Talebi geri çek') : translate('Düzeltmeyi reddet')}</DialogTitle>
       <DialogContent>
         <Typography sx={{ mb: 2 }}>{decide.row.memberName}: {withSign(decide.row.points > 0 ? '+' : '', unitText(decide.row.points, type))} · {decide.row.note}</Typography>
         <TextField fullWidth label={translate('Not (isteğe bağlı)')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => setDecide(null)}>{translate('Vazgeç')}</Button>
+        <Button onClick={() => setDecide(null)} disabled={act.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={decide.approve ? 'primary' : 'warning'} disabled={act.isPending}
           onClick={() => act.mutate({ id: decide.row.id, approve: decide.approve, note: note.trim() }, { onSuccess: () => setDecide(null) })}>
           {decide.approve ? translate('Onayla') : decide.row.mine ? translate('Geri çek') : translate('Reddet')}
@@ -177,7 +177,7 @@ function ReviewDialog({ businessId, flag, close }: { businessId: string; flag: F
     { businessId, memberId: flag.memberId, rule: flag.rule, windowKey: flag.windowKey, status, note: note.trim() || undefined }), CONTROL_KEYS);
   const freeze = useAccountMutation((api) => api.post(`/pos-admin/loyalty/control/members/${flag.memberId}/${flag.frozen ? 'unfreeze' : 'freeze'}`,
     flag.frozen ? { businessId } : { businessId, reason: reason.trim() }), CONTROL_KEYS);
-  return <Dialog open onClose={close} fullWidth maxWidth="sm">
+  return <Dialog open onClose={(review.isPending || freeze.isPending) ? undefined : close} fullWidth maxWidth="sm">
     <DialogTitle>{flag.memberName} · {flag.ruleLabel}</DialogTitle>
     <DialogContent>
       <Stack spacing={2} sx={{ mt: 1 }}>
@@ -198,7 +198,7 @@ function ReviewDialog({ businessId, flag, close }: { businessId: string; flag: F
         <ErrorAlert error={review.error ?? freeze.error} />
       </Stack>
     </DialogContent>
-    <DialogActions><Button onClick={close}>{translate('Kapat')}</Button></DialogActions>
+    <DialogActions><Button onClick={close} disabled={review.isPending || freeze.isPending}>{translate('Kapat')}</Button></DialogActions>
   </Dialog>;
 }
 

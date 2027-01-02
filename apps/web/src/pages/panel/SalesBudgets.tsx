@@ -372,7 +372,7 @@ function BudgetTransfer({ year, canManage, branches }: { year: number; canManage
         </Alert>
       )}
       {preview && file && (
-        <Dialog open fullWidth maxWidth="md" onClose={() => setPreview(null)}>
+        <Dialog open fullWidth maxWidth="md" onClose={busy ? undefined : () => setPreview(null)}>
           <DialogTitle>{translate('{year} ciro bütçesini içe aktar', { year })}</DialogTitle>
           <DialogContent>
             <Typography sx={{ mb: 1.5 }}>
@@ -421,7 +421,7 @@ function BudgetTransfer({ year, canManage, branches }: { year: number; canManage
             </ResponsiveTable>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setPreview(null)}>{translate('Vazgeç')}</Button>
+            <Button onClick={() => setPreview(null)} disabled={busy}>{translate('Vazgeç')}</Button>
             <Button variant="contained" onClick={apply} disabled={busy || preview.summary.errors > 0 || preview.summary.created + preview.summary.changed === 0}>
               {translate('Uygula')}
             </Button>

@@ -5,6 +5,7 @@ import { Access } from '../access/access';
 import { tmsg } from '../i18n/msg';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { membersCoveringPerson } from '../notifications/recipients';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DAY, dayIn } from './dates';
@@ -145,8 +146,15 @@ export class OperationalRequestsService {
     if (dto.minutes && dto.minutes > def.maxMinutes) throw new BadRequestException(tmsg(KIND_ERROR[dto.kind].maxAsk, { dk: def.maxMinutes }));
     if (def.noteRequired && (dto.note?.length ?? 0) < 3) throw new BadRequestException('Nedenini kısaca yazın.');
     const now = new Date();
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['operational-request'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       await this.expireDue(tx, now);
+      // İlki yanıtlandıktan ya da kişi çıktıktan sonra gelen tekrar yeni talep açmaz.
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = (await tx.operationalRequest.findUnique({ where: { id: request.id } })) as Row | null;
+        if (!old || old.status === 'CANCELLED') requestReused();
+        return { ...(await this.views(tx, access, [old]))[0], duplicate: true };
+      }
       const wp = await workplacesOf(tx, access.membershipId);
       const open = await tx.attendanceRecord.findFirst({ where: { membershipId: access.membershipId, clockOutAt: null } });
       const live = open && !isForgottenOpen(open, now) ? open : null;
@@ -161,6 +169,7 @@ export class OperationalRequestsService {
       if (pending) throw new ConflictException(KIND_ERROR[dto.kind].pending);
       const row = (await tx.operationalRequest.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           branchId: branch.id,
           membershipId: access.membershipId,
@@ -172,7 +181,7 @@ export class OperationalRequestsService {
           expiresAt: new Date(now.getTime() + def.ttlMinutes * MIN),
         },
       })) as Row;
-      await audit(tx, access, { action: 'operational_request.created', entityType: 'OperationalRequest', entityId: row.id, meta: { kind: dto.kind, minutes: dto.minutes ?? null } });
+      await audit(tx, access, { action: 'operational_request.created', entityType: 'OperationalRequest', entityId: row.id, meta: { kind: dto.kind, minutes: dto.minutes ?? null }, request });
       const person = await tx.membership.findUnique({ where: { id: access.membershipId }, select: { user: { select: { fullName: true } } } });
       await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'OPREQ_CREATED',
@@ -192,7 +201,7 @@ export class OperationalRequestsService {
         exclude: access.membershipId,
       });
       return (await this.views(tx, access, [row]))[0];
-    });
+    }));
   }
 
   /** Çalışanın kendi talepleri (son 14 gün). */

@@ -269,7 +269,7 @@ function SupplierStepDialog(props: {
   const [picked, setPicked] = useState<Record<string, string>>({});
   const missing = lines.some((l) => !picked[l.id]);
   return (
-    <Dialog open onClose={props.onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={props.busy ? undefined : props.onClose} maxWidth="sm" fullWidth>
       <DialogTitle>{t('Tedarikçi seçin')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -295,7 +295,7 @@ function SupplierStepDialog(props: {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={missing || props.busy} onClick={() => props.onConfirm(lines.map((l) => ({ requestLineId: l.id, supplierId: picked[l.id] })))}>
           {t('Siparişleri oluştur')}
         </Button>

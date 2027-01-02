@@ -155,7 +155,7 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="pos-stock-option-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="pos-stock-option-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-stock-option-title">{translate('Stok kartından seçenek ekle')}</DialogTitle>
         <DialogContent>
@@ -319,13 +319,13 @@ export function StockOptionDialog({ menu, groups, canRemove = false, onClose }: 
           {result ? (
             <>
               <Button onClick={reset}>{translate('Bir tane daha ekle')}</Button>
-              <Button variant="contained" onClick={onClose}>
+              <Button variant="contained" onClick={onClose} disabled={save.isPending}>
                 {translate('Kapat')}
               </Button>
             </>
           ) : (
             <>
-              <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+              <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
               <Button type="submit" variant="contained" disabled={needsApproval || save.isPending || lookup.isPending || !products.length}>
                 {removing.length ? translate('Uygula') : translate('Ekle')}
               </Button>

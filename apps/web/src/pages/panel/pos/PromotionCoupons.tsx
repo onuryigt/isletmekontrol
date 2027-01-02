@@ -100,7 +100,7 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-coupons-title">
+    <Dialog open onClose={(generate.isPending || cancel.isPending) ? undefined : onClose} maxWidth="md" fullWidth fullScreen={narrow} aria-labelledby="pos-coupons-title">
       <DialogTitle id="pos-coupons-title">{translate('{ad}: kodlar', { ad: promotion.name })}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
@@ -192,7 +192,7 @@ export function CouponsDialog({ promotion, timezone, onClose }: { promotion: Pro
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} sx={{ minHeight: 44 }}>{translate('Kapat')}</Button>
+        <Button onClick={onClose} disabled={generate.isPending || cancel.isPending} sx={{ minHeight: 44 }}>{translate('Kapat')}</Button>
       </DialogActions>
       <ConfirmDialog
         open={!!cancelling}

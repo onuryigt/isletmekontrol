@@ -143,7 +143,7 @@ export function SalesTargetsTransfer({ canManage, targets = [] }: { canManage: b
         </Alert>
       )}
       {preview && file && (
-        <Dialog open fullWidth maxWidth="md" onClose={() => setPreview(null)}>
+        <Dialog open fullWidth maxWidth="md" onClose={busy ? undefined : () => setPreview(null)}>
           <DialogTitle>{t('Ciro hedeflerini içe aktar')}</DialogTitle>
           <DialogContent>
             <Typography sx={{ mb: 1.5 }}>
@@ -192,7 +192,7 @@ export function SalesTargetsTransfer({ canManage, targets = [] }: { canManage: b
             </ResponsiveTable>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setPreview(null)}>{t('Vazgeç')}</Button>
+            <Button onClick={() => setPreview(null)} disabled={busy}>{t('Vazgeç')}</Button>
             <Button
               variant="contained"
               onClick={apply}

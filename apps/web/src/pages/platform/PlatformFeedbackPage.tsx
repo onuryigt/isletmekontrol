@@ -138,7 +138,7 @@ function StatusDialog({ row, onClose }: { row: PlatformFeedbackRow; onClose(): v
     },
   });
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open onClose={save.isPending ? undefined : onClose} fullWidth maxWidth="xs">
       <DialogTitle>{row.title}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={save.error} />
@@ -156,7 +156,7 @@ function StatusDialog({ row, onClose }: { row: PlatformFeedbackRow; onClose(): v
         </Box>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Vazgeç</Button>
+        <Button onClick={onClose} disabled={save.isPending}>Vazgeç</Button>
         <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate()}>
           Kaydet
         </Button>

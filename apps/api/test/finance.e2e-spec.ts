@@ -607,6 +607,24 @@ describe('gider ve kasa', () => {
       await api(sl).put('/finance/manual-revenue').send({ ...base, branchId: A.branchId, lines: [] }).expect(403);
     });
 
+    it('form açıkken başkasının girdiği ciro ezilmez; yanıtı kaybolan kaydın tekrarı kabul edilir', async () => {
+      const at = { branchId: kadikoyId, businessDate: D3 };
+      const open = async () => (await api(kmgr).get('/finance/manual-revenue/day').query(at).expect(200)).body;
+      const put = (amount: number, version: string | null, note = 'Defterden') =>
+        api(kmgr).put('/finance/manual-revenue').send({ ...at, lines: [{ lineId: line.CASH, amount }, { lineId: line.CARD, amount: 30_000 }], note, version });
+      const first = await open();
+      expect(first.version).toBeTruthy();
+      // Boş günde açılmış form: kayıt bu arada girildi.
+      expect((await put(300, null).expect(409)).body.code).toBe('REVENUE_CHANGED');
+      await put(60_000, first.version).expect(200);
+      await put(300, first.version).expect(409);
+      await put(60_000, first.version, 'Başka not').expect(409);
+      await put(60_000, first.version).expect(200);
+      expect(await open()).toMatchObject({ total: 90_000, note: 'Defterden' });
+      await put(50_000, (await open()).version).expect(200);
+      await put(50_000, 'dün' as string).expect(400);
+    });
+
     it('kasa verisi olan günde elle ciro sayılmaz: çift sayım olmaz', async () => {
       await pushSales(A.branchId, [
         { soldAt: ist(D3, '10:00').toISOString(), total: 100, payments: [{ method: 'CASH', amount: 100 }] },

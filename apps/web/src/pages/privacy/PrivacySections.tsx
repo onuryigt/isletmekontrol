@@ -110,7 +110,7 @@ export function MyDataSection() {
           </Button>
         </CardContent>
       </Card>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>
+      <Dialog open={open} onClose={remove.isPending ? undefined : () => setOpen(false)} maxWidth="xs" fullWidth>
         <Box
           component="form"
           onSubmit={(e: FormEvent) => {
@@ -134,7 +134,7 @@ export function MyDataSection() {
             />
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>{t('Vazgeç')}</Button>
+            <Button onClick={() => setOpen(false)} disabled={remove.isPending}>{t('Vazgeç')}</Button>
             <Button type="submit" color="error" variant="contained" disabled={!password || remove.isPending}>
               {t('Kalıcı olarak sil')}
             </Button>
@@ -222,7 +222,7 @@ export function AccountDataSection() {
 
       <AuditLogCard />
 
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>
+      <Dialog open={open} onClose={request.isPending ? undefined : () => setOpen(false)} maxWidth="xs" fullWidth>
         <Box
           component="form"
           onSubmit={(e: FormEvent) => {
@@ -242,7 +242,7 @@ export function AccountDataSection() {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>{t('Vazgeç')}</Button>
+            <Button onClick={() => setOpen(false)} disabled={request.isPending}>{t('Vazgeç')}</Button>
             <Button type="submit" color="error" variant="contained" disabled={!password || !confirmName.trim() || request.isPending}>
               {t('Kapatma talebi ver')}
             </Button>

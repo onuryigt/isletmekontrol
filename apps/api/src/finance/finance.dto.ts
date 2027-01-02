@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
@@ -283,6 +284,8 @@ export class SaveManualRevenueDto {
   @Matches(DAY_RE, DAY_MSG) businessDate!: string;
   @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => RevenueLineDto) lines!: RevenueLineDto[];
   @IsOptional() @ValidateIf(nullable) @IsString() @Length(0, 300) note?: string | null;
+  /** Formun açıldığı sürüm (`manual-revenue/day`); o günde kayıt yoktuysa `null`. Gönderilmezse denetlenmez. */
+  @IsOptional() @IsISO8601() version?: string | null;
 }
 
 export class BranchDayQueryDto {

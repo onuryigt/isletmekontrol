@@ -322,7 +322,7 @@ function Correction({ row, businessId, close }: { row: Row; businessId: string; 
   const valid = Number.isInteger(n) && n >= 1 && n <= max && note.trim().length >= 3;
   const save = useAccountMutation((api) => api.post('/pos-admin/loyalty/control/transactions/' + row.id + '/correction', { businessId, points: sign * n, note: note.trim() }),
     ['pos-loyalty-records', 'pos-loyalty-control']);
-  return <Dialog open onClose={() => close(false)} fullWidth maxWidth="xs">
+  return <Dialog open onClose={save.isPending ? undefined : () => close(false)} fullWidth maxWidth="xs">
     <DialogTitle>{t('{uye} · Düzeltme talebi', { uye: row.name })}</DialogTitle>
     <DialogContent>
       <Stack spacing={1.5} sx={{ mt: 1 }}>
@@ -336,7 +336,7 @@ function Correction({ row, businessId, close }: { row: Row; businessId: string; 
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={() => close(false)}>{t('İptal|eylem')}</Button>
+      <Button onClick={() => close(false)} disabled={save.isPending}>{t('İptal|eylem')}</Button>
       <Button variant="contained" disabled={!valid || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => close(true) })}>{t('Talep aç')}</Button>
     </DialogActions>
   </Dialog>;
@@ -346,7 +346,7 @@ function Freeze({ row, businessId, close }: { row: Row; businessId: string; clos
   const [reason, setReason] = useState('');
   const save = useAccountMutation((api) => api.post('/pos-admin/loyalty/control/members/' + row.id + '/freeze', { businessId, reason: reason.trim() }),
     ['pos-loyalty-records', 'pos-loyalty-control', 'loyalty-members']);
-  return <Dialog open onClose={close} fullWidth maxWidth="xs">
+  return <Dialog open onClose={save.isPending ? undefined : close} fullWidth maxWidth="xs">
     <DialogTitle>{t('{uye} · Hesabı dondur', { uye: row.name })}</DialogTitle>
     <DialogContent>
       <Stack spacing={1.5} sx={{ mt: 1 }}>
@@ -356,7 +356,7 @@ function Freeze({ row, businessId, close }: { row: Row; businessId: string; clos
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={close}>{t('İptal|eylem')}</Button>
+      <Button onClick={close} disabled={save.isPending}>{t('İptal|eylem')}</Button>
       <Button variant="contained" color="warning" disabled={reason.trim().length < 3 || save.isPending} onClick={() => save.mutate(undefined, { onSuccess: close })}>{t('Dondur')}</Button>
     </DialogActions>
   </Dialog>;
@@ -367,7 +367,7 @@ function Wallet({ row, businessId, close }: { row: Row; businessId: string; clos
   const [consent, allow] = useState(!!row.posWallet?.consentAt);
   const [result, setResult] = useState('');
   const save = useAccountMutation((api) => api.put<{ saved: boolean; verification: string }>('/pos-admin/loyalty/wallet', { businessId, memberId: row.id, email: email.trim() || null, consent }), ['pos-loyalty-records']);
-  return <Dialog open onClose={close}>
+  return <Dialog open onClose={save.isPending ? undefined : close}>
     <DialogTitle>{t('{uye} · Üye cüzdanı', { uye: row.name })}</DialogTitle>
     <DialogContent>
       <Stack spacing={1.5} sx={{ mt: 1 }}>
@@ -379,7 +379,7 @@ function Wallet({ row, businessId, close }: { row: Row; businessId: string; clos
       </Stack>
     </DialogContent>
     <DialogActions>
-      <Button onClick={close}>{result ? t('Kapat') : t('İptal|eylem')}</Button>
+      <Button onClick={close} disabled={save.isPending}>{result ? t('Kapat') : t('İptal|eylem')}</Button>
       <Button variant="contained" disabled={save.isPending || !!result} onClick={() => save.mutate(undefined, {
         onSuccess: (r) => { const text = verifyText(r.verification); if (text) setResult(text); else close(); },
       })}>{t('Kaydet')}</Button>

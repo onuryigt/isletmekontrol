@@ -220,7 +220,7 @@ export function ReasonDialog(props: {
   const [reason, setReason] = useState('');
   const ok = reason.trim().length >= 3;
   return (
-    <Dialog open={props.open} onClose={props.onClose} maxWidth="xs" fullWidth>
+    <Dialog open={props.open} onClose={props.busy ? undefined : props.onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{props.title}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />
@@ -240,7 +240,7 @@ export function ReasonDialog(props: {
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{translate('Vazgeç')}</Button>
         <Button variant="contained" color={props.danger ? 'error' : 'primary'} disabled={!ok || props.busy} onClick={() => props.onConfirm(reason.trim())}>
           {props.confirmLabel}
         </Button>
@@ -308,7 +308,7 @@ export function MoveBranchDialog(props: {
   const [reason, setReason] = useState('');
   const ok = !!branchId && reason.trim().length >= 3;
   return (
-    <Dialog open onClose={props.onClose} maxWidth="xs" fullWidth aria-labelledby="move-branch-title">
+    <Dialog open onClose={props.busy ? undefined : props.onClose} maxWidth="xs" fullWidth aria-labelledby="move-branch-title">
       <DialogTitle id="move-branch-title">{translate('Belge başka şubeye taşınsın mı?')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={props.error} />
@@ -339,7 +339,7 @@ export function MoveBranchDialog(props: {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={props.onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={props.onClose} disabled={props.busy}>{translate('Vazgeç')}</Button>
         <Button variant="contained" disabled={!ok || props.busy} onClick={() => props.onConfirm({ branchId, reason: reason.trim() })}>
           {translate('Şubeye taşı')}
         </Button>

@@ -181,7 +181,7 @@ function MemberBirthdayDialog({ memberId, initial, onClose }: { memberId: string
   const submit = () =>
     save.mutate({ birthMonth: month ? Number(month) : null, birthDay: day ? Number(day) : null, contactConsent: consent, ...(personal ? { birthYear: year ? Number(year) : null, gender: gender || null } : {}) }, { onSuccess: onClose });
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="member-birthday-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="member-birthday-title">
       <DialogTitle id="member-birthday-title">{translate('Doğum günü ve iletişim izni')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -234,7 +234,7 @@ function MemberBirthdayDialog({ memberId, initial, onClose }: { memberId: string
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
         <Button variant="contained" onClick={submit} disabled={half || yearBad || save.isPending}>
           {translate('Kaydet')}
         </Button>

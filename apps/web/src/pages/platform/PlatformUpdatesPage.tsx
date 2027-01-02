@@ -185,7 +185,7 @@ function PolicyEditor({state, admin}: {state: State; admin: boolean}) {
         {pending && <ConfirmDialog open title={pending.stage === 'paused' ? 'Dağıtım duraklatılsın mı?' : 'Dağıtım ayarını onaylayın'}
           text={labels[pending.stage]+' · '+pending.targetVersion+' · '+pending.pilotAccountIds.length+' pilot hesap. '+describe(pending)+'. '+
             (pending.stage === 'paused' ? 'Seçili özellikler sonraki bağlantıda kapanır. Yüklü sürüm korunur.' : 'Uygulama dosyalarını değiştirmez.')}
-          busy={busy || pending.revision !== state.revision || blocked(pending.stage)}
+          busy={busy} blocked={pending.revision !== state.revision || blocked(pending.stage)}
           danger={pending.stage === '100'} confirmLabel={pending.stage === 'paused'?'Duraklat':'Ayarı kaydet'}
           onClose={() => {if (!busy) confirm(null);}}
           onConfirm={() => {if (!busy && pending.revision === state.revision && !blocked(pending.stage)) save.mutate(pending);}} />}

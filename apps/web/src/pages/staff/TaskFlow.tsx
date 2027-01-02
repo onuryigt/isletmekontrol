@@ -109,7 +109,7 @@ function ReturnDialog({ task, onClose }: { task: Task; onClose(): void }) {
   const [reason, setReason] = useState('');
   const send = useAccountMutation((api) => api.post<Task>(`/tasks/${task.id}/return`, { reason: reason.trim() }), ['tasks', 'network-dispatches']);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={send.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('Görevi geri gönder')}</DialogTitle>
       <DialogContent>
         <ErrorAlert error={send.error} />
@@ -130,7 +130,7 @@ function ReturnDialog({ task, onClose }: { task: Task; onClose(): void }) {
         />
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={send.isPending}>{t('Vazgeç')}</Button>
         <Button variant="contained" color="error" disabled={send.isPending || reason.trim().length < 3} onClick={() => send.mutate(undefined, { onSuccess: onClose })}>
           {t('Geri gönder')}
         </Button>

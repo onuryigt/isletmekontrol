@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { requestKey } from '../db/request-repeat';
+import { adjustedBefore } from './adjust-repeat';
 import { CsvColumn } from '../reports/csv';
 import { ADJUST_REASONS, convertQuantity, Dec, dec, isCritical, num, UnitMismatchError, valueOf, ZERO } from './stock';
 import { effectiveLevels, levelCoverage, levelKey, levelState, loadBranchLevels } from './stock-branch-levels';
@@ -582,6 +584,13 @@ export class StockBranchLevelsService {
       access,
       async (tx) => {
         const { warehouse, branch } = await coveredWarehouse(tx, access, dto.warehouseId, ['STOCK_ADJUST'], { active: true });
+        const request = requestKey(access, ['stock-bulk-adjust'], dto);
+        const before = await adjustedBefore(tx, access, request);
+        if (before) {
+          const lines = dto.lines.flatMap((l) => before.filter((m) => m.productId === l.productId)).map((m) => ({ productId: m.productId, movementId: m.id, difference: Number(m.quantity), quantity: Number(m.balanceAfter) }));
+          const total = Number(before.reduce((s, m) => s.add(m.quantity), ZERO));
+          return { batchId: before.length ? request!.id : null, lineCount: dto.lines.length, changedCount: lines.length, totalDifference: total, lines, duplicate: true };
+        }
         if (dto.reason === 'OTHER' && !dto.note?.trim()) throw new BadRequestException('"Diğer" nedeni için açıklama yazın.');
         const ids = dto.lines.map((l) => l.productId);
         if (new Set(ids).size !== ids.length) throw new BadRequestException('Aynı ürün birden çok satırda var.');
@@ -607,7 +616,7 @@ export class StockBranchLevelsService {
             throw e;
           }
         });
-        const batchId = randomUUID();
+        const batchId = request?.id ?? randomUUID();
         const today = dbDay(workDay(branch));
         const actor = { accountId: access.accountId, userId: access.userId, name: await actorName(tx, access) };
         const { movements } = await this.ledger.post(
@@ -627,7 +636,8 @@ export class StockBranchLevelsService {
         );
         const changed = movements.filter((m): m is NonNullable<typeof m> => !!m);
         const totalDifference = Number(changed.reduce((s, m) => s.add(m.quantity), ZERO));
-        if (changed.length) {
+        // Fark çıkmasa da istek hatırlanır: tekrar, araya giren satışı geri almasın.
+        if (changed.length || request) {
           await audit(tx, access, {
             action: 'stock.bulk_adjusted',
             entityType: 'STOCK_WAREHOUSE',
@@ -644,6 +654,7 @@ export class StockBranchLevelsService {
               note: dto.note?.trim() || null,
               batchId,
             },
+            request,
           });
         }
         return {

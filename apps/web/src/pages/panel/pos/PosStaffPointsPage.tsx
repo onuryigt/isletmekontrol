@@ -273,7 +273,7 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
   };
   const name = categories.find((c) => c.id === categoryId)?.name ?? '';
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
+    <Dialog open onClose={run.isPending ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
       <form onSubmit={submit} noValidate>
         <DialogTitle id={titleId}>{t('Kategoriye uygula')}</DialogTitle>
         <DialogContent>
@@ -319,7 +319,7 @@ function ApplyDialog({ businessId, categories, initialCategory, onClose }: { bus
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{done !== null ? t('Kapat') : t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={run.isPending}>{done !== null ? t('Kapat') : t('Vazgeç')}</Button>
           {done === null && (
             <>
               <Button onClick={doPreview} disabled={run.isPending}>

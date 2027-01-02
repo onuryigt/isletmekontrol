@@ -70,6 +70,7 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
   const [branchId, setBranchId] = useState(branches.find((b) => b.id === initialBranch)?.id ?? branches[0]?.id ?? '');
   const [prefix, setPrefix] = useState('27');
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [sent, setSent] = useState<{ to: string; key: string } | null>(null);
   const key = `${branchId}:${prefix}`;
@@ -95,6 +96,7 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
     setBusy(true);
     setError(null);
     setSent(null);
+    setSending(true);
     try {
       const out = await api.post<{ to: string }>('/pos/menu/scale-export/mail', { branchId, prefix, format: 'csv' });
       setSent({ to: out.to, key });
@@ -102,11 +104,12 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
       setError(err);
     } finally {
       setBusy(false);
+      setSending(false);
     }
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="pos-scale-title">
+    <Dialog open onClose={sending ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={narrow} aria-labelledby="pos-scale-title">
       <DialogTitle id="pos-scale-title">{t('Terazi dosyası')}</DialogTitle>
       <DialogContent>
         <DialogContentText sx={{ mb: 2 }}>{t('Kilogramla satılan ürünlerin kodu, adı ve kg fiyatı. Dosyayı terazinin programına yükleyin; terazinin bastığı etiket kasada okutulunca aynı ürün bulunur.')}</DialogContentText>
@@ -184,7 +187,7 @@ export function ScaleExportDialog({ menu, initialBranch, onClose }: { menu: Menu
         </Box>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-        <Button onClick={onClose}>{t('Kapat')}</Button>
+        <Button onClick={onClose} disabled={sending}>{t('Kapat')}</Button>
         {list?.mailTo && (
           <Button startIcon={<MailOutlineIcon />} disabled={busy || !list.items.length} onClick={() => void send()}>
             {t('E-postama gönder')}

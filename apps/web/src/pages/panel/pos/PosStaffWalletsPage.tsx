@@ -268,13 +268,14 @@ function GrantDialog({ businessId, w, onClose }: { businessId: string; w: StaffW
     const t = text.trim().replace(/^\+/, '').replace(/[−–]/, '-');
     if (!/^-?\d{1,6}$/.test(t) || Number(t) === 0) return setProblem(translate('Puanı sıfırdan farklı tam sayı olarak yazın (düşmek için eksi: -50).'));
     const points = Number(t);
-    if (points < 0 && w.balance + points < 0) return setProblem(translate('En çok {fmtPts} puan düşülebilir.', { fmtPts: fmtPts(Math.max(0, w.balance)) }));
+    // Yanıtı kaybolan düşüş bakiyeye işlenmiş olabilir; tekrarını sunucu tanır.
+    if (!safe.uncertain() && points < 0 && w.balance + points < 0) return setProblem(translate('En çok {fmtPts} puan düşülebilir.', { fmtPts: fmtPts(Math.max(0, w.balance)) }));
     if (!note.trim()) return setProblem(translate('Açıklama yazın (ör. ay sonu yüklemesi).'));
     setProblem(null);
     grant.mutate({ businessId, points, note: note.trim() }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+    <Dialog open onClose={grant.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby={titleId}>
       <form onSubmit={submit} noValidate>
         <DialogTitle id={titleId}>{translate('Puan yükle: {kisi}', { kisi: w.name })}</DialogTitle>
         <DialogContent>
@@ -293,7 +294,7 @@ function GrantDialog({ businessId, w, onClose }: { businessId: string; w: StaffW
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={grant.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={grant.isPending}>
             {translate('Kaydet')}
           </Button>

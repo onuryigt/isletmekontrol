@@ -344,7 +344,8 @@ export function SuggestPlanDialog({ open, onClose, branchId, weekStart, onApplie
         }
         confirmLabel={t('Geri al')}
         danger
-        busy={undo.isPending || verifying}
+        busy={undo.isPending}
+        blocked={verifying}
         error={undo.error}
         onConfirm={async () => {
           if (!undoing || checking.current || undo.isPending) return;

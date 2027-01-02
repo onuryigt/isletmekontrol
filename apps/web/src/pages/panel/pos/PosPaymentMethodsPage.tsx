@@ -342,7 +342,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
     }, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="pos-method-title">
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="xs" fullWidth aria-labelledby="pos-method-title">
       <form onSubmit={submit} noValidate>
         <DialogTitle id="pos-method-title">{method ? translate('Ödeme yöntemini düzenle') : translate('Ödeme yöntemi ekle')}</DialogTitle>
         <DialogContent>
@@ -529,7 +529,7 @@ function MethodDialog({ businessId, data, all, method, onClose }: { businessId: 
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={save.isPending}>{translate('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={invalidRoles || invalidCap || invalidNotes || save.isPending || !name.trim() || !!keyOwner}>
             {method ? translate('Kaydet') : translate('Ekle')}
           </Button>
