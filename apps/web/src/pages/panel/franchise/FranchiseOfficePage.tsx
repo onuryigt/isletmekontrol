@@ -7,6 +7,7 @@ import { Alert, Button, Chip, Stack, Tab, Tabs } from '@mui/material';
 import { useSearchParams } from 'react-router-dom';
 
 import { PageHeader } from '../../../components/common';
+import { monthRange } from '../../../lib/franchiseOffice';
 import { BalancesTab } from './BalancesTab';
 import { BillsTab } from './BillsTab';
 import { FeesTab } from './FeesTab';
@@ -19,6 +20,13 @@ export const MERKEZ_TABS = [
   { value: 'ucretler', label: tx('Ücret çizelgesi') },
   { value: 'faturalar', label: tx('Dönem faturaları') },
 ] as const;
+
+/** Ekstre, son hareketin olduğu ayla açılır; hareket yoksa geçen ay. */
+const periodOf = (day: string | null): Record<string, string> => {
+  if (!day) return {};
+  const { from, to } = monthRange(day.slice(0, 7));
+  return { baslangic: from, bitis: to };
+};
 
 export function FranchiseOfficePage() {
   const [params, setParams] = useSearchParams();
@@ -45,7 +53,7 @@ export function FranchiseOfficePage() {
           <Tab key={t.value} value={t.value} label={translate(t.label)} />
         ))}
       </Tabs>
-      {tab === 'cari' && <BalancesTab onStatement={(branchId) => go('ekstre', { sube: branchId })} />}
+      {tab === 'cari' && <BalancesTab onStatement={(r) => go('ekstre', { sube: r.branchId, ...periodOf(r.lastEntryDate) })} />}
       {tab === 'ekstre' && <StatementTab />}
       {tab === 'ucretler' && <FeesTab />}
       {tab === 'faturalar' && <BillsTab />}

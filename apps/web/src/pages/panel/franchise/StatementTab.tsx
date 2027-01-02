@@ -48,6 +48,16 @@ export function StatementTab() {
     next.set(k, v);
     setParams(next, { replace: true });
   };
+  const setMonth = (month: string) => {
+    const r = monthRange(month);
+    const next = new URLSearchParams(params);
+    next.set('baslangic', r.from);
+    next.set('bitis', r.to);
+    setParams(next, { replace: true });
+  };
+  const months = [{ label: t('Bu ay'), month: todayLocal().slice(0, 7) }, { label: t('Geçen ay'), month: previousMonth(todayLocal()) }];
+  const lastDay = branches.find((b) => b.branchId === branchId)?.lastEntryDate ?? null;
+  const elsewhere = lastDay && (lastDay < from || lastDay > to) ? lastDay : null;
   const q = useStatement(branchId || undefined, from, to);
   const s = q.data;
   const [voiding, setVoiding] = useState<StatementLine | null>(null);
@@ -92,6 +102,13 @@ export function StatementTab() {
           {t('Yazdır')}
         </Button>
       </Stack>
+      <Stack direction="row" spacing={1}>
+        {months.map((m) => {
+          const r = monthRange(m.month);
+          const on = r.from === from && r.to === to;
+          return <Chip key={m.month} label={m.label} color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} aria-pressed={on} onClick={() => setMonth(m.month)} sx={{ minHeight: { xs: 44, md: 32 } }} />;
+        })}
+      </Stack>
       {s && (
         <Grid container spacing={2}>
           <Grid size={{ xs: 6, md: 3 }}>
@@ -115,7 +132,7 @@ export function StatementTab() {
         loading={q.isPending && !!branchId}
         error={q.error}
         onRetry={() => void q.refetch()}
-        empty={<EmptyState title={t('Bu dönemde hareket yok')} />}
+        empty={<EmptyState title={t('Bu dönemde hareket yok')} text={elsewhere ? t('Son hareket {tarih} günü.', { tarih: fmtDate(elsewhere) }) : undefined} action={elsewhere ? <Button onClick={() => setMonth(elsewhere.slice(0, 7))}>{t('O ayı aç')}</Button> : undefined} />}
         card={(l) => ({
           title: l.description,
           subtitle: `${fmtDate(l.date)} · ${l.kindLabel}`,

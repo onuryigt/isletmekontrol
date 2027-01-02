@@ -3,11 +3,13 @@
  * gelince "modül kapalı" anlatılır; franchise günlük raporu (satış izni) durur.
  */
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import type { BusinessModel, MyAccess } from '../../../api/types';
 import { ACCOUNT_ID, ownerAccess, signedInRoutes } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
+import { telefonGenisligi } from '../../../test/telefon';
 import { navFor } from '../PanelLayout';
 
 const signedIn = { token: 'tok', accountId: ACCOUNT_ID };
@@ -50,5 +52,37 @@ describe('merkez ofis muhasebesi ve finans modülü', () => {
   it('bağlantıyla gelince 403 yerine "modül kapalı" anlatılır', async () => {
     renderApp('/panel/finans/merkez-ofis', { ...signedIn, routes: signedInRoutes(financeOff()) });
     expect(await screen.findByText(/modülü bu hesapta kapalı/)).toBeInTheDocument();
+  });
+
+  const cari = {
+    totals: { receivable: 125_000, payable: 40_000, net: 85_000, disputed: 0 },
+    rows: [
+      { branchId: 's1', branchName: 'Alsancak', businessName: 'Kıyı', debit: 125_000, credit: 0, balance: 125_000, lastEntryDate: '2026-11-12', draftBills: 0, lastAck: null, canManage: true },
+      { branchId: 's2', branchName: 'Bornova', businessName: 'Kıyı', debit: 0, credit: 40_000, balance: -40_000, lastEntryDate: '2026-11-12', draftBills: 0, lastAck: null, canManage: true },
+    ],
+  };
+  const ekstre = (from: string, to: string, lines: unknown[]) => ({ branch: { id: 's1', name: 'Alsancak', businessName: 'Kıyı' }, from, to, opening: 0, debit: 0, credit: 0, closing: 0, lines, ack: null, canManage: true, canAnswer: false });
+
+  describe('telefonda', () => {
+  telefonGenisligi();
+  it('kimin borçlu olduğu yazıyla söylenir, boş kalemler durmaz', async () => {
+    renderApp('/panel/finans/merkez-ofis', { ...signedIn, routes: { ...signedInRoutes(chain()), 'GET /franchise-office/balances': cari } });
+    expect(await screen.findByText('Merkeze borcu')).toBeInTheDocument();
+    expect(screen.getByText('Merkezden alacağı')).toBeInTheDocument();
+    expect(screen.queryByText('Taslak fatura')).toBeNull();
+  });
+  });
+
+  it('ekstre son hareketin ayıyla açılır; hareketsiz aydan o aya geçilir', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp('/panel/finans/merkez-ofis', { ...signedIn, routes: { ...signedInRoutes(chain()), 'GET /franchise-office/balances': cari, 'GET /franchise-office/branches/s1/statement': ekstre('2026-11-01', '2026-11-30', []) } });
+    const son = () => api.find('GET', '/franchise-office/branches/s1/statement').at(-1)!.query.toString();
+    await user.click(await screen.findByRole('button', { name: 'Alsancak ekstresi' }));
+    expect(await screen.findByText('Bu dönemde hareket yok')).toBeInTheDocument();
+    expect(son()).toContain('from=2026-11-01&to=2026-11-30');
+    await user.click(screen.getByRole('button', { name: 'Bu ay' }));
+    await user.click(await screen.findByRole('button', { name: 'O ayı aç' }));
+    expect(screen.getByLabelText('Başlangıç')).toHaveValue('2026-11-01');
+    expect(screen.queryByRole('button', { name: 'O ayı aç' })).toBeNull();
   });
 });
