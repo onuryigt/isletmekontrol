@@ -164,6 +164,41 @@ describe('Kioskta üye girişi', () => {
       expect((await order(s, { member: true })).loyalty.remaining).toBe(10_000);
     });
 
+    it('SMS ile giren üye son kiosk siparişlerini görür; kartla giren, numaranın eski sahibi ve başka üye görmez', async () => {
+      const m = await member('Geçen Sipariş'), other = await member('Öteki Üye');
+      // Kod sınırı kiosk başınadır; öteki testlerin hakkı harcanmaz.
+      const d = await device(a);
+      const past = async (who: { phone: string }) => { await forgetWaits(who); const s = await start(d); await send(s, who.phone, 200, d); return { s, past: (await verify(s, codeFor(who.phone), d).expect(200)).body.past }; };
+      const first = await past(m);
+      expect(first.past).toEqual([]);
+      await order(first.s, { member: true, lines: [{ menuItemId: burger, quantity: 2, note: 'Soğansız' }] }, 201, d);
+      const again = await past(m);
+      expect(again.past).toEqual([{ at: expect.any(String), times: 1, names: { [burger]: 'Burger' }, lines: [{ menuItemId: burger, quantity: 2, note: 'Soğansız' }] }]);
+      await order(again.s, { member: true, lines: [{ menuItemId: burger, quantity: 2, note: 'Soğansız' }] }, 201, d);
+      const o = await order((await past(m)).s, { member: true }, 201, d);
+      expect((await past(m)).past.map((p: { times: number; lines: { quantity: number }[] }) => [p.times, p.lines[0].quantity])).toEqual([[1, 1], [2, 2]]);
+      // Girişsiz verilen siparişe müşteri sonradan yazılırsa, kartla verilen sipariş gibi, bu listeye girmez.
+      const note = 'Başkasına'; const lines = [{ menuItemId: burger, quantity: 5, note }];
+      const guest = await order(await start(d), { lines }, 201, d);
+      const gt = (await a.t.get('/pos/tickets/' + (await ticketOf(guest.id)).id).expect(200)).body;
+      await a.t.post(`/pos/tickets/${(gt.ticket ?? gt).id}/commands`).send({ type: 'SET_CUSTOMER', version: (gt.ticket ?? gt).version, clientOpId: randomUUID(), customer: m.phone }).expect(200);
+      expect((await ticketOf(guest.id)).customer_ref).toBe('p:' + phoneRefHash(normalizePhone(m.phone)!));
+      const byCard = await start(d);
+      await card(byCard, m.code, 200, d);
+      await order(byCard, { member: true, lines }, 201, d);
+      expect(JSON.stringify((await past(m)).past)).not.toContain(note);
+      // İptal edilen sipariş önerilmez.
+      await db.query(`UPDATE pos_tickets SET status='CANCELLED' WHERE id=(SELECT ticket_id FROM pos_qr_requests WHERE id=$1)`, [o.id]);
+      expect((await past(m)).past).toHaveLength(1);
+      const s = await start(d);
+      expect((await card(s, m.code, 200, d)).body).not.toHaveProperty('past');
+      expect((await past(other)).past).toEqual([]);
+      // Numara başka üyeye geçince eski sahibinin siparişi yenisine görünmez.
+      await a.api.patch('/loyalty/members/' + m.id).send({ phone: uniquePhone() }).expect(200);
+      await a.api.patch('/loyalty/members/' + other.id).send({ phone: m.phone }).expect(200);
+      expect((await past({ phone: m.phone })).past).toEqual([]);
+    });
+
     it('giriş tek siparişte ve yalnız kendi oturumunda geçer; girişsiz üye siparişi reddedilir', async () => {
       const m = await member('Oturum Üyesi');
       const s = await start();

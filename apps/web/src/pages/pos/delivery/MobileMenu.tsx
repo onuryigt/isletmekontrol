@@ -130,7 +130,12 @@ function choicesOf(item: Item | undefined, line: Line, lang: string) {
 function repeatable(item: Item | undefined, line: Line, lang: string) {
   if (!item || item.soldOut || item.availableAt) return false;
   const kept = (groups: Group[], picks: OptionPick[] = []) => picks.every(p => groups.some(g => g.options.some(o => o.id === p.optionId && o.active))) && !invalidChoices(groups, picks, lang);
-  return kept(item.groups, line.options) && (line.components ?? []).every(p => {
+  // Sete sonradan zorunlu bölüm eklendiyse ya da sayısı değiştiyse eski seçim artık geçmez.
+  const fits = item.slots.every(s => {
+    const count = (line.components ?? []).filter(c => c.slotId === s.id).reduce((n, c) => n + (c.quantity ?? 1), 0);
+    return (count >= (s.minSelect ?? 0) || (!!s.alternativeGroup && !count)) && count <= (s.maxSelect ?? Infinity);
+  });
+  return fits && kept(item.groups, line.options) && (line.components ?? []).every(p => {
     const part = item.slots.find(s => s.id === p.slotId)?.components.find(c => c.menuItemId === p.menuItemId);
     return !!part && kept(part.groups, p.options);
   });
@@ -489,6 +494,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
     setQuoteError('');
   }
   function signIn(who: Member | undefined) {
+    // "Giriş yap"a çift dokunuş, yerine gelen geçen siparişi sepete eklemesin.
+    settling.current = performance.now() + SETTLE_MS;
     setMember(who); setSpend({ on: false }); setPrice(undefined); setQuoteError(''); setEntry(undefined);
   }
   function spendAs(next: Spend) {
@@ -496,6 +503,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
     setSpend(next);
   }
   function change(lines: Line[]) {
+    // Sepet kapanınca geçen siparişler parmağın altına gelir; "Temizle"ye çift dokunuş onları eklemesin.
+    if (!lines.length) settling.current = performance.now() + SETTLE_MS;
     setCart(lines); setPrice(undefined); setSpend({ on: false }); setQuoteError('');
     setNotice(spend.on && lines.length ? 'Sepetiniz değişti. Puanınızı kullanmak için yeniden seçin.' : ''); requestId.current = newOpId();
   }
@@ -595,7 +604,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
     return [amount + (itemName(l.menuItemId) ?? names?.[l.menuItemId] ?? say(lang, 'Artık satılmayan ürün')), choicesOf(m.items.find(i => i.id === l.menuItemId), l, lang), l.note].filter(Boolean).join(' · ');
   };
   // Bugünkü menüde hiçbir ürünü verilemeyen eski sepet önerilmez.
-  const again = orderable ? (past ?? []).filter(p => !p.lines.some(allergy.inLine) && p.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang))).slice(0, 3) : [];
+  const again = orderable ? (past ?? member?.past ?? []).filter(p => !p.lines.some(allergy.inLine) && p.lines.some(l => repeatable(m.items.find(i => i.id === l.menuItemId), l, lang))).slice(0, 3) : [];
   return <main data-basket-fields={reset && (callNumber || q.requireName) ? true : undefined} lang={lang} dir={lang.startsWith('ar') ? 'rtl' : 'ltr'} className={'p7 full ' + (q.theme ?? '').toLowerCase()} style={{ borderTop: '6px solid ' + q.color }}>
     <div className="guest stack">
       {q.cover && <img className="cover" src={API_BASE + q.cover} alt="" />}
@@ -607,6 +616,8 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
         <button disabled={busy} onClick={reset}>{w.cancel}</button>
         {askPlace && place && <button disabled={busy} onClick={() => changePlaceRule(true)}>{place === 'HERE' ? w.here : place === 'STAFF' ? w.staff : w.away} · {w.change}</button>}
         {login && orderable && !member && <button disabled={busy} onClick={() => setEntry('any')}>{say(lang, 'Üye girişi')}</button>}
+        {/* Sepet boşken de kimin girdiği görünür ve ortak ekrandan çıkılır; sepet doluyken üyelik kutusu bunu yapar. */}
+        {member && !cart.length && <><strong>{member.name}</strong><button disabled={busy} onClick={() => signIn(undefined)}>{say(lang, 'Üyelikten çık')}</button></>}
         {!!home?.length && (area || narrowed) && <button onClick={() => { setSearch(''); setPicked([]); setCurrent(''); setArea(null); }}>{w.home}</button>}
       </div>}
       {receipts.map(r => <Tracking lang={lang} key={r.id} receipt={r} api={api} session={session}
@@ -626,7 +637,7 @@ export function GuestMenu({ menu: m, api, reset, onStep, onLanguage, past, prese
       {preselect && <p>{say(lang, 'Seçiminiz masaya oturunca sipariş edilir. Fiyatlar ve ürünler o günkü menüye göre kesinleşir.')}</p>}
       {notice && <p role="status" className="card" style={{ position: 'sticky', top: 'calc(4px + var(--rp-demo-height, 0px))' }}>{tell(notice)}</p>}
       {!narrowed && !cart.length && !!m.banners?.length && <GuestBanners banners={m.banners} items={allergy.offered} lang={lang} currency={m.currency} onPick={openItem} />}
-      {!narrowed && !cart.length && !current && !receipts.length && !!again.length && <section className="card stack past" aria-label={say(lang, 'Geçen siparişleriniz')}>
+      {!narrowed && !cart.length && !current && !receipts.length && !!again.length && <section className="card stack past" onClickCapture={e => { if (e.detail > 0 && performance.now() < settling.current) { e.preventDefault(); e.stopPropagation(); } }} aria-label={say(lang, 'Geçen siparişleriniz')}>
         <h2>{say(lang, 'Geçen siparişleriniz')}</h2>
         {again.map((p, i) => <div className="row spread rule" key={p.at + i}>
           <span>{p.lines.map(l => orderedText(l, p.names)).join(', ')}{p.times > 1 && <> <small>{say(lang, '{n} kez', { n: p.times })}</small></>}</span>
