@@ -11,6 +11,7 @@ import { useEffect, useId, useState } from 'react';
 
 import { useDs } from '../../design/ds';
 import { fmtMoney } from '../../lib/format';
+import { searchKey } from '../../lib/searchKey';
 import { durationText, type FloorTicket, warningText, lockActive, minutesSince } from '../../lib/posFloor';
 import { GuestNameField } from './GuestNameField';
 import { Initials, QtyStepper, useFocusRing } from './ui';
@@ -32,6 +33,8 @@ export function GuestDialog({
   onClose,
   onSubmit,
   hideSoftKeyboard,
+  named,
+  onOpenTicket,
 }: {
   open: boolean;
   title: string;
@@ -46,6 +49,9 @@ export function GuestDialog({
   submitLabel?: string;
   onClose(): void;
   onSubmit(v: TableInfo): void;
+  /** Adı yazılırken aranan açık adisyonlar: aynı kişiye ikinci adisyon açılmasın. */
+  named?: { id: string; title: string; name: string; total: string }[];
+  onOpenTicket?(id: string): void;
   /** Terminal ayarı: dokunmatikte sistem klavyesi açılmasın (barkodlu kasa). */
   hideSoftKeyboard?: boolean;
 }) {
@@ -75,6 +81,9 @@ export function GuestDialog({
     setEdited(false);
     setCount(next);
   };
+  const typed = searchKey(name);
+  const same = askName && onOpenTicket && typed.length > 1 && typed !== searchKey(initial?.customerName ?? '')
+    ? (named ?? []).filter(x => (' ' + searchKey(x.name)).includes(' ' + typed)).slice(0, 3) : [];
   const missingGuests = askGuests && guestsRequired && !guests;
   const missing = missingGuests || (askName && nameRequired && !name.trim());
   // D3-4 (Kardo K kod/A:29): kişi sayısı zorunluyken pencere dışına dokunmak ya da Esc kapatmaz;
@@ -151,6 +160,13 @@ export function GuestDialog({
           {askName && (
             <GuestNameField required={nameRequired} value={name} onChange={setName} hideSoftKeyboard={hideSoftKeyboard} autoFocus={!askGuests} busy={busy} onEnter={submit} />
           )}
+          {same.length > 0 && <Stack spacing={1} role="group" aria-label={t('Bu adla açık adisyon var', 'Open ticket under this name')}>
+            <Typography fontWeight={600}>{t('Bu adla açık adisyon var', 'Open ticket under this name')}</Typography>
+            {same.map(x => <Button key={x.id} variant="outlined" disabled={busy} onClick={() => onOpenTicket?.(x.id)}
+              sx={{ minHeight: 48, justifyContent: 'space-between', textAlign: 'start', gap: 1 }}>
+              <span>{x.title} · {x.name}</span><span>{x.total}</span>
+            </Button>)}
+          </Stack>}
           {error && (
             <Alert severity="error" role="alert">
               {error}

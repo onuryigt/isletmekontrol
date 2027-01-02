@@ -2908,6 +2908,14 @@ export function SaleScreen({
         submitLabel="Kaydet"
         onClose={() => setGuestOpen(false)}
         onSubmit={(v) => void saveGuests(v)}
+        named={naming ? openTickets.filter(x => x.id !== activeId && x.customerName).map(x => ({
+          id: x.id, name: x.customerName!, title: tr('Adisyon', 'Ticket') + ' ' + ticketLabel(x), total: fmtMoney(x.total, pkg?.terminal.currency),
+        })) : undefined}
+        onOpenTicket={id => {
+          const target = openTickets.find(x => x.id === id);
+          setGuestOpen(false);
+          if (target) requestLeave(() => void resume(target));
+        }}
       />
       {removing && <Dialog open onClose={guestBusy ? undefined : () => setGuestOpen(false)} aria-labelledby="remove-ticket-name">
         <DialogTitle id="remove-ticket-name">{tr('Adisyon adı', 'Ticket name')}</DialogTitle>

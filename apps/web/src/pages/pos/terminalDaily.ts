@@ -3,6 +3,7 @@
 export const dailyLocales = ['de', 'fr', 'ar', 'es', 'nl', 'ru', 'uz', 'pl', 'ro', 'sr'] as const;
 type Ten = readonly [string, string, string, string, string, string, string, string, string, string];
 const all: Record<string, Ten> = {
+  "Open ticket under this name": ["Offene Rechnung auf diesen Namen", "Addition ouverte à ce nom", "فاتورة مفتوحة بهذا الاسم", "Cuenta abierta con este nombre", "Open rekening op deze naam", "Открытый счёт на это имя", "Shu nomda ochiq hisob bor", "Otwarty rachunek na to nazwisko", "Notă deschisă pe acest nume", "Otvoren račun na to ime"],
   "{name} clocked out": ["{name} hat ausgestempelt", "{name} a pointé son départ", "{name} سجّل الانصراف", "{name} ha fichado la salida", "{name} is uitgeklokt", "{name}: смена окончена", "{name} ishdan chiqdi", "{name}: koniec zmiany", "{name} și-a pontat plecarea", "{name}: smena završena"],
   "{n} people clocked out": ["{n} Personen haben ausgestempelt", "{n} personnes ont pointé leur départ", "سجّل الانصراف: {n}", "{n} personas han fichado la salida", "{n} personen zijn uitgeklokt", "Закончили смену: {n}", "{n} kishi ishdan chiqdi", "Zakończyło zmianę: {n}", "{n} persoane și-au pontat plecarea", "Smenu završilo: {n}"],
   "Clocked out": ["Ausgestempelt", "Départ pointé", "تم تسجيل الانصراف", "Salida fichada", "Uitgeklokt", "Смена окончена", "Ishdan chiqqan", "Koniec zmiany", "Plecare pontată", "Smena završena"],

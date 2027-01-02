@@ -1028,6 +1028,35 @@ describe('satış ekranı (/satis)', () => {
     expect(server.commands[0].body).not.toHaveProperty('guestCount');
   });
 
+  it('isme açarken o adla açık adisyon varsa gösterir, dokununca yeni adisyon yerine onu açar', async () => {
+    const server = posServer();
+    server.routes['GET /pos/tickets/t1'] = () => server.ticket;
+    renderPos(server.routes, { signedIn: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme aç' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: /Müşteri adı/ }), 'Işıl Kaya{Enter}');
+    await screen.findByRole('button', { name: 'Adisyon adını değiştir: Işıl Kaya' });
+    await openBasketTools();
+    await userEvent.click(await screen.findByRole('button', { name: 'Beklet' }));
+    await screen.findByRole('button', { name: 'Bekleyenler (1)' });
+    await userEvent.click(await screen.findByRole('button', { name: 'İsme aç' }));
+    const input = await screen.findByRole('textbox', { name: /Müşteri adı/ });
+    await userEvent.type(input, 'i');
+    expect(screen.queryByText('Bu adla açık adisyon var')).toBeNull();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'kay');
+    expect(await screen.findByText('Bu adla açık adisyon var')).toBeInTheDocument();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'ışıl m');
+    expect(screen.queryByText('Bu adla açık adisyon var')).toBeNull();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'isil');
+    const before = server.commands.length;
+    await userEvent.click(await screen.findByRole('button', { name: /^Adisyon #12 · Işıl Kaya/ }));
+    await screen.findByRole('button', { name: 'Adisyon adını değiştir: Işıl Kaya' });
+    expect(screen.queryByRole('textbox', { name: /Müşteri adı/ })).toBeNull();
+    expect(server.commands).toHaveLength(before);
+  });
+
   it('ürün eklemeden isimli adisyonu bekletir, aynı hesaba dönüp ilk ürünü ekler', async () => {
     const server = posServer();
     server.routes['GET /pos/tickets/t1'] = () => server.ticket;
