@@ -535,7 +535,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
         </TableContainer>
       </ResponsiveTable>
       {edit && (
-        <Dialog open onClose={() => setEdit(null)} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(edit, { onSuccess: () => setEdit(null) }); }}>
+        <Dialog open onClose={() => { if (!save.isPending) setEdit(null); }} fullWidth maxWidth="sm" component="form" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(edit, { onSuccess: () => setEdit(null) }); }}>
           <DialogTitle>{edit.id ? translate('Belgeyi düzenle') : translate('Belge ekle')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -559,7 +559,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setEdit(null)}>{translate('Vazgeç')}</Button>
+            <Button disabled={save.isPending} onClick={() => setEdit(null)}>{translate('Vazgeç')}</Button>
             <Button type="submit" variant="contained" disabled={save.isPending}>{translate('Kaydet')}</Button>
           </DialogActions>
         </Dialog>
@@ -748,7 +748,7 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
           {emptyTarget(target) && <Typography variant="body2" color="text.secondary">{translate('Dağıtmak için bölge, format ya da şube seçin.')}</Typography>}
           <Stack direction="row" spacing={1}>
             <Button type="submit" variant="contained" disabled={send.isPending || emptyTarget(target)}>{translate('Dağıt')}</Button>
-            {!!q.data?.length && <Button onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>}
+            {!!q.data?.length && <Button disabled={send.isPending} onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>}
           </Stack>
         </Stack>
       </Card>}

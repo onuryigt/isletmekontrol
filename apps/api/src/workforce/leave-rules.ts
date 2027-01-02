@@ -3,6 +3,8 @@ import { BadRequestException } from '@nestjs/common';
 
 import { zonedInstant } from '../common/clock';
 import type { Tx } from '../db/prisma.service';
+import type { Away } from '../reports/punctuality';
+import { dayIn } from './dates';
 import { parseClock } from './leave-terms';
 
 export interface LeaveHours {
@@ -60,6 +62,20 @@ export function overlapsLeave(leave: Omit<LeaveSpan, 'membershipId'>, s: { start
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const w = leaveWindow(iso(leave.startDate), iso(leave.endDate), { startMinute: leave.startMinute ?? null, endMinute: leave.endMinute ?? null }, timeZone);
   return s.startsAt < w.to && s.endsAt > w.from;
+}
+
+/**
+ * Kişinin bu vardiyadaki onaylı izni (şubenin saatiyle). Vardiyanın başladığı gün tam gün izinliyse `true`;
+ * saatlik izin yalnız kendi saatlerini kaplar.
+ */
+export function awayFor(leaves: readonly LeaveSpan[], s: { membershipId: string; startsAt: Date; endsAt: Date }, timeZone: string): Away {
+  const mine = leaves.filter((l) => l.membershipId === s.membershipId);
+  if (!mine.length) return false;
+  const day = dayIn(s.startsAt, timeZone);
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const hourly = (l: LeaveSpan) => l.startMinute != null && l.endMinute != null;
+  if (mine.some((l) => !hourly(l) && iso(l.startDate) <= day && iso(l.endDate) >= day)) return true;
+  return mine.filter(hourly).map((l) => leaveWindow(iso(l.startDate), iso(l.startDate), { startMinute: l.startMinute!, endMinute: l.endMinute! }, timeZone));
 }
 
 /**

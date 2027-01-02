@@ -708,7 +708,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
   };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={save.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{t('Teslim al:')}{' '}{order.no}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -808,7 +808,7 @@ function ReceiveDialog({ order: source, onClose, onDone }: { order: PurchaseOrde
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button disabled={save.isPending} onClick={onClose}>{t('Vazgeç')}</Button>
         <Button variant="contained" color="success" onClick={submit} disabled={save.isPending || (save.error instanceof ApiError && save.error.status === 409) || (!!surplus && !confirmQuantity) || (!!deviation && !confirmDeviation)}>
           {t('Teslimi kaydet')}
         </Button>

@@ -32,6 +32,7 @@ import {
   weekChoices,
 } from './weekly-summary';
 import { activeBranches, workplacesOf, WorkBranch } from './workplace';
+import { awayFor } from './leave-rules';
 
 const DAY_MS = 86_400_000;
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -104,8 +105,8 @@ export class WeeklySummaryService {
         : [],
       needAttendance
         ? tx.leaveRequest.findMany({
-            where: { membershipId: member.id, status: 'APPROVED', startDate: { lte: sunday }, endDate: { gte: monday } },
-            select: { startDate: true, endDate: true },
+            where: { membershipId: member.id, status: 'APPROVED', startDate: { lte: new Date(sunday.getTime() + DAY_MS) }, endDate: { gte: new Date(monday.getTime() - 8 * DAY_MS) } },
+            select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
           })
         : [],
       sections.tasks
@@ -129,15 +130,17 @@ export class WeeklySummaryService {
     // Yalnızca bu haftanın günlerinde başlayan kayıtlar sayılır (öncesi ve sonrası yalnız vardiya eşleşmesi içindir).
     const weekRecords = records.filter((r) => r.clockInAt >= from && r.clockInAt < to);
     const onLeaveDays = new Set<string>();
+    const awayOf = (s: { membershipId: string; startsAt: Date; endsAt: Date }) => awayFor(leaves, s, tz);
     for (const l of leaves) {
+      if (l.startMinute !== null) continue;
       for (let d = Math.max(l.startDate.getTime(), monday.getTime()); d <= Math.min(l.endDate.getTime(), sunday.getTime()); d += DAY_MS) {
         onLeaveDays.add(new Date(d).toISOString().slice(0, 10));
       }
     }
-    const att = needAttendance ? attendanceFigures(shifts, records, { now, timeZone: tz, dayOf, onLeaveDays }) : null;
+    const att = needAttendance ? attendanceFigures(shifts, records, { now, timeZone: tz, dayOf, awayOf }) : null;
     if (att) {
       // Çalışma süresi ve mola yalnız bu haftaya düşen kayıtlardan.
-      const only = attendanceFigures([], weekRecords, { now, timeZone: tz, dayOf, onLeaveDays });
+      const only = attendanceFigures([], weekRecords, { now, timeZone: tz, dayOf, awayOf });
       Object.assign(att, {
         workedMinutes: only.workedMinutes,
         daysWorked: only.daysWorked,
@@ -150,8 +153,8 @@ export class WeeklySummaryService {
     }
     const prev = needAttendance
       ? (() => {
-          const p = attendanceFigures(prevShifts, prevRecords, { now, timeZone: tz, dayOf, onLeaveDays: new Set() });
-          const w = attendanceFigures([], prevRecords.filter((r) => r.clockInAt >= prevFrom && r.clockInAt < from), { now, timeZone: tz, dayOf, onLeaveDays: new Set() });
+          const p = attendanceFigures(prevShifts, prevRecords, { now, timeZone: tz, dayOf, awayOf });
+          const w = attendanceFigures([], prevRecords.filter((r) => r.clockInAt >= prevFrom && r.clockInAt < from), { now, timeZone: tz, dayOf, awayOf });
           return { workedMinutes: w.workedMinutes, lateCount: p.lateCount };
         })()
       : null;
@@ -162,8 +165,8 @@ export class WeeklySummaryService {
       const date = addDaysStr(weekStart, i);
       const dayShifts = shifts.filter((s) => dayOf(s.startsAt) === date);
       const dayRecords = weekRecords.filter((r) => dayOf(r.clockInAt) === date);
-      const figures = needAttendance ? attendanceFigures(dayShifts, records, { now, timeZone: tz, dayOf, onLeaveDays }) : null;
-      const worked = needAttendance ? attendanceFigures([], dayRecords, { now, timeZone: tz, dayOf, onLeaveDays }) : null;
+      const figures = needAttendance ? attendanceFigures(dayShifts, records, { now, timeZone: tz, dayOf, awayOf }) : null;
+      const worked = needAttendance ? attendanceFigures([], dayRecords, { now, timeZone: tz, dayOf, awayOf }) : null;
       return {
         date,
         plannedMinutes: sections.shifts ? dayShifts.reduce((s, x) => s + Math.max(0, Math.round((x.endsAt.getTime() - x.startsAt.getTime()) / 60_000)), 0) : null,

@@ -19,9 +19,10 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Access } from '../access/access';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { dayStartIn } from '../reports/period';
-import { cameToShift, evaluateShift, recordsFrom, recordsUntil } from '../reports/punctuality';
+import { cameToShift, evaluateShift, expectedSpan, recordsFrom, recordsUntil } from '../reports/punctuality';
 import { dayIn, parseDay } from '../workforce/dates';
 import { breakOverMinutes } from './attention';
+import { awayFor } from '../workforce/leave-rules';
 
 const DAY = 86_400_000;
 const DEFAULT_TZ = 'Europe/Istanbul';
@@ -204,13 +205,13 @@ export class TeamService {
       const leaves =
         attBranches && memberIds.length
           ? await tx.leaveRequest.findMany({
-              where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: dayDate }, endDate: { gte: dayDate } },
-              select: { membershipId: true },
+              where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: new Date(dayDate.getTime() + DAY) }, endDate: { gte: dayDate } },
+              select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
             })
           : [];
-      const onLeave = new Set(leaves.map((l) => l.membershipId));
 
       const branchName = new Map([...(shiftBranches ?? []), ...(attBranches ?? []), ...(taskBranches ?? [])].map((b) => [b.id, b.name]));
+      const zoneOf = new Map([...(shiftBranches ?? []), ...(attBranches ?? [])].map((b) => [b.id, b.timezone]));
       const usedRecords = new Set<string>();
       const shiftRows = shifts.map((s) => {
         const base = {
@@ -229,8 +230,11 @@ export class TeamService {
         }
         const mine = records.filter((r) => cameToShift(s, r, now));
         mine.forEach((r) => usedRecords.add(r.id));
-        const res = evaluateShift(s, mine, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: onLeave.has(s.membershipId) });
-        const state = shiftState(s, res.outcome, mine, now);
+        const away = awayFor(leaves, s, zoneOf.get(s.branchId) ?? timeZone);
+        const res = evaluateShift(s, mine, { graceMinutes: TEAM_GRACE_MINUTES, now, onLeave: away });
+        // Vardiya başladı ama saatlik izni sürüyor: gelmesi beklenmez.
+        const inHourlyLeave = res.outcome === 'PENDING' && s.startsAt <= now && (expectedSpan(s, away)?.startsAt ?? now) > now;
+        const state = inHourlyLeave ? 'ON_LEAVE' : shiftState(s, res.outcome, mine, now);
         return {
           ...base,
           state,

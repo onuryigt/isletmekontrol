@@ -9,10 +9,10 @@ import { lockRow } from '../db/row-lock';
 import { fitBreaksToRecord, recordDurations } from './breaks';
 import { BreakPolicyService, policyOf, policyView } from './break-policy.service';
 import { BREAK_VIEW_INCLUDE, BreaksService, breakTypeView, breakView, endAfter } from './breaks.service';
-import { leaveWindow } from './leave-rules';
+import { awayFor, leaveWindow } from './leave-rules';
 import { EARLY_WINDOW_MS, recordsFrom } from '../reports/punctuality';
 import { missedShifts, PLAN_GRACE_MINUTES, planForRecords } from './attendance-plan';
-import { DAY, dayIn, parseDay, parseRange } from './dates';
+import { DAY, dayIn, parseRange } from './dates';
 import { COVER_SELECT, coverView } from './shift-cover';
 import { AttendanceQueryDto, ClockInDto, CreateAttendanceDto, PositionDto, QrScanDto, UpdateAttendanceDto } from './dto';
 import { checkGeofence, distanceToBranch, requiresLocation } from './geo';
@@ -678,13 +678,21 @@ export class AttendanceService {
                 vis.kind === 'own' ? {} : branchFilter(vis)!,
               ],
             },
-            select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true },
+            select: { id: true, membershipId: true, branchId: true, startsAt: true, endsAt: true, branch: { select: { timezone: true, business: { select: { timezone: true } } } } },
           })
         : [];
+      // Saatlik izinle geç gelen ya da erken çıkan, geç ya da erken sayılmaz.
+      const hourly = memberIds.length
+        ? await tx.leaveRequest.findMany({
+            where: { membershipId: { in: memberIds }, status: 'APPROVED', startMinute: { not: null }, startDate: { gte: new Date(range.from.getTime() - 2 * DAY), lte: new Date(range.to.getTime() + 2 * DAY) } },
+            select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
+          })
+        : [];
+      const zoneOf = new Map(shifts.map((s) => [s.branchId, s.branch.timezone ?? s.branch.business.timezone]));
       const plans = planForRecords(
         rows.map((r) => ({ id: r.id, membershipId: r.membershipId, clockInAt: r.clockInAt, clockOutAt: r.clockOutAt, missingClockOut: isMissingClockOutRecord(r, new Date(now)) })),
         shifts,
-        { graceMinutes: PLAN_GRACE_MINUTES, now: new Date(now) },
+        { graceMinutes: PLAN_GRACE_MINUTES, now: new Date(now), away: (s) => awayFor(hourly, s, zoneOf.get(s.branchId)!) },
       );
       return rows.map((r) => {
         const p = plans.get(r.id);
@@ -717,7 +725,7 @@ export class AttendanceService {
             q.membershipId ? { membershipId: q.membershipId } : {},
           ],
         },
-        include: { membership: { select: { roleId: true, user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true } }, coveredBy: { select: COVER_SELECT } },
+        include: { membership: { select: { roleId: true, user: { select: { fullName: true } } } }, branch: { select: { name: true, timezone: true, business: { select: { timezone: true } } } }, coveredBy: { select: COVER_SELECT } },
         orderBy: { startsAt: 'desc' },
         take: 1000,
       });
@@ -733,13 +741,13 @@ export class AttendanceService {
         }),
         tx.leaveRequest.findMany({
           where: { membershipId: { in: memberIds }, status: 'APPROVED', startDate: { lte: new Date(maxEnd.getTime() + DAY) }, endDate: { gte: new Date(minStart.getTime() - DAY) } },
-          select: { membershipId: true, startDate: true, endDate: true },
+          select: { membershipId: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
         }),
       ]);
       const byId = new Map(shifts.map((s) => [s.id, s]));
-      const onLeave = (s: { id: string; membershipId: string; startsAt: Date }) => {
-        const d = parseDay(dayIn(s.startsAt, byId.get(s.id)!.branch.timezone ?? 'Europe/Istanbul'))!;
-        return leaves.some((l) => l.membershipId === s.membershipId && l.startDate <= d && l.endDate >= d);
+      const onLeave = (s: { id: string; membershipId: string; startsAt: Date; endsAt: Date }) => {
+        const { branch } = byId.get(s.id)!;
+        return awayFor(leaves, s, branch.timezone ?? branch.business.timezone);
       };
       return missedShifts(shifts, records, { graceMinutes: PLAN_GRACE_MINUTES, now, onLeave }).map(({ shift, state }) => {
         const s = byId.get(shift.id)!;

@@ -1,6 +1,6 @@
 import { csvCell, toCsv } from './csv';
 import { dayStartIn, overlapDays, reportPeriod, tzOffsetMinutes } from './period';
-import { evaluateShift, workedMinutesWithin } from './punctuality';
+import { evaluateShift, type RecordIn, workedMinutesWithin } from './punctuality';
 
 const d = (s: string) => new Date(s);
 
@@ -65,6 +65,23 @@ describe('vardiya ve giriş eşleştirme', () => {
   const shift = { id: 's', membershipId: 'm', startsAt: d('2026-12-10T09:00:00Z'), endsAt: d('2026-12-10T17:00:00Z') };
   const now = d('2026-12-11T00:00:00Z');
   const rec = (inAt: string, outAt: string | null, membershipId = 'm') => ({ membershipId, clockInAt: d(inAt), clockOutAt: outAt ? d(outAt) : null });
+
+  it('saatlik izin: yalnız kendi saatinde beklenmez', () => {
+    const w = (from: string, to: string) => ({ from: d(`2026-12-10T${from}:00Z`), to: d(`2026-12-10T${to}:00Z`) });
+    const run = (away: { from: Date; to: Date }[], recs: RecordIn[], at = now) => evaluateShift(shift, recs, { graceMinutes: 5, now: at, onLeave: away });
+    // Başta: izin bitince gelen zamanında, bir saat daha geciken o kadar geçtir.
+    expect(run([w('09:00', '10:00')], [rec('2026-12-10T10:03:00Z', '2026-12-10T17:00:00Z')])).toMatchObject({ outcome: 'ON_TIME', lateMinutes: 0 });
+    expect(run([w('09:00', '10:00')], [rec('2026-12-10T11:00:00Z', '2026-12-10T17:00:00Z')])).toMatchObject({ outcome: 'LATE', lateMinutes: 60 });
+    // Sonda: izne çıkan erken çıkmış sayılmaz. Ortadaki izin bir şeyi değiştirmez.
+    expect(run([w('15:00', '17:00')], [rec('2026-12-10T09:00:00Z', '2026-12-10T15:00:00Z')]).earlyLeave).toBe(false);
+    expect(run([w('12:00', '13:00')], [rec('2026-12-10T09:30:00Z', '2026-12-10T17:00:00Z')]).lateMinutes).toBe(30);
+    // Hiç gelmeyen: izinden kalan saat varsa gelmedi, izin vardiyayı kaplıyorsa izinli.
+    expect(run([w('09:00', '10:00')], []).outcome).toBe('ABSENT');
+    expect(run([w('09:00', '12:00'), w('12:00', '16:50')], []).outcome).toBe('ON_LEAVE');
+    expect(run([w('09:00', '10:00')], [], d('2026-12-10T09:30:00Z')).outcome).toBe('PENDING');
+    // İzin en geç 23.59'a yazılır: vardiyanın sonuna bir dakika kalsa da sona kadar izinlidir.
+    expect(run([w('14:00', '16:59')], [rec('2026-12-10T09:00:00Z', '2026-12-10T14:00:00Z')]).earlyLeaveMinutes).toBe(0);
+  });
 
   it('tanınan süre içinde gelen zamanında sayılır', () => {
     const r = evaluateShift(shift, [rec('2026-12-10T09:04:00Z', '2026-12-10T17:00:00Z')], { graceMinutes: 5, now, onLeave: false });

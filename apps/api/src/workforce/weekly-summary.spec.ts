@@ -30,7 +30,7 @@ describe('haftalık özet (saf mantık)', () => {
       },
       { membershipId: 'm', clockInAt: at('2026-12-10T06:03:00Z'), clockOutAt: at('2026-12-10T10:00:00Z'), breaks: [] },
     ];
-    const f = attendanceFigures(shifts, records, { now: at('2026-12-14T08:00:00Z'), timeZone: 'Europe/Istanbul', dayOf, onLeaveDays: new Set(['2026-12-09']) });
+    const f = attendanceFigures(shifts, records, { now: at('2026-12-14T08:00:00Z'), timeZone: 'Europe/Istanbul', dayOf, awayOf: (s) => s.id === 's3' });
     expect(f).toMatchObject({
       workedMinutes: 430 + 237,
       daysWorked: 2,

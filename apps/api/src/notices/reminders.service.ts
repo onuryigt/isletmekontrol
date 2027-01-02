@@ -28,7 +28,7 @@ import { memberAccesses, membersCoveringPerson } from '../notifications/recipien
 import { REVIEW_LATE_HOURS, reviewableIn } from '../workforce/task-model';
 import { targetMembers } from '../workforce/task-targets';
 import { activeBranches, coversPerson, expandUnits, visibility, WorkBranch } from '../workforce/workplace';
-import { cameToShift, recordsFrom } from '../reports/punctuality';
+import { cameToShift, expectedSpan, fullyAway, recordsFrom } from '../reports/punctuality';
 import { COVER_SELECT, coverView } from '../workforce/shift-cover';
 import { parseDay } from '../workforce/dates';
 import { addDays, localClock, recordedClock } from '../common/clock';
@@ -65,6 +65,7 @@ import { tmsg } from '../i18n/msg';
 import { notifyLocalized } from './localized-notify';
 import { trContains } from '../db/tr-search';
 import { labelText } from '../i18n/label-text';
+import { awayFor } from '../workforce/leave-rules';
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -224,11 +225,12 @@ export class RemindersService {
       orderBy: { clockInAt: 'asc' },
     });
     const leaves = await this.approvedLeaves(tx, memberIds, new Date(now.getTime() - 2 * DAY), new Date(now.getTime() + 3 * DAY));
-    const onLeave = (membershipId: string, day: string) => {
-      const d = parseDay(day)!;
-      return leaves.some((l) => l.membershipId === membershipId && l.startDate <= d && l.endDate >= d);
-    };
     const tzOf = (branchId: string) => ctx.branchById.get(branchId)!.timezone;
+    /** Saatlik izinden kalan, kişinin beklendiği aralık; hiç beklenmiyorsa null. */
+    const due = new Map(live.map((s) => {
+      const away = awayFor(leaves, s, tzOf(s.branchId));
+      return [s.id, away === true ? null : expectedSpan(s, away)];
+    }));
     const policyFor = (branchId: string) => ctx.policyOf(ctx.branchById.get(branchId)!.businessId);
     const firstIn = (s: { membershipId: string; startsAt: Date; endsAt: Date }) =>
       records.find((r) => cameToShift(s, r, now)) ?? null;
@@ -242,7 +244,7 @@ export class RemindersService {
       const target = eveningTarget(now, tz, p.shiftEveningMinute);
       if (!target || localDayOf(s.startsAt, tz) !== target.day) continue;
       if (s.startsAt <= now || s.createdAt > target.at) continue;
-      if (onLeave(s.membershipId, target.day)) continue;
+      if (!due.get(s.id)) continue;
       const key = noticeKey('SHIFT_EVENING', s.membershipId, target.day);
       const g = evening.get(key) ?? { membershipId: s.membershipId, day: target.day, shifts: [] };
       g.shifts.push(s);
@@ -278,7 +280,7 @@ export class RemindersService {
     // 2) Başlamadan önce.
     const soon = live.filter((s) => {
       const p = policyFor(s.branchId);
-      return p.shiftBeforeEnabled && remindable(s, p) && soonDue(s, now, p.shiftBeforeMinutes) && !firstIn(s) && !onLeave(s.membershipId, localDayOf(s.startsAt, tzOf(s.branchId)));
+      return p.shiftBeforeEnabled && remindable(s, p) && due.get(s.id)?.startsAt.getTime() === s.startsAt.getTime() && soonDue(s, now, p.shiftBeforeMinutes) && !firstIn(s);
     });
     const soonFresh = await this.fresh(tx, soon.map((s) => noticeKey('SHIFT_SOON', s.id, s.startsAt)));
     for (const s of soon) {
@@ -306,7 +308,8 @@ export class RemindersService {
     // 3) Vardiya başladı, giriş yok: çalışana ve onu kapsayan yöneticilere.
     const missing = live.filter((s) => {
       const p = policyFor(s.branchId);
-      return p.notStartedEnabled && startedFor(s, now, p.notStartedMinutes) && !firstIn(s) && !onLeave(s.membershipId, localDayOf(s.startsAt, tzOf(s.branchId)));
+      const span = due.get(s.id);
+      return p.notStartedEnabled && !!span && startedFor(span, now, p.notStartedMinutes) && !firstIn(s);
     });
     const missingFresh = await this.fresh(tx, missing.map((s) => noticeKey('NOT_STARTED', s.id, s.startsAt)));
     for (const s of missing) {
@@ -315,7 +318,7 @@ export class RemindersService {
       const tz = tzOf(s.branchId);
       const person = ctx.people.get(s.membershipId)!;
       const branchName = ctx.branchById.get(s.branchId)!.name;
-      const late = minutesSince(s.startsAt, now);
+      const late = minutesSince(due.get(s.id)!.startsAt, now);
       const ok = await this.once(
         tx,
         accountId,
@@ -353,12 +356,17 @@ export class RemindersService {
     }
 
     // 4) Geç giriş: eşiği aşan giriş yapıldığında yöneticilere (son 2 saatteki girişler).
+    // Saatlik izni vardiyanın tamamını kaplayan kişi geç sayılmaz; tam gün izinliyken gelen için asıl saate bakılır.
+    const lateBy = (s: (typeof live)[number], at: Date) => {
+      const span = due.get(s.id) ?? (awayFor(leaves, s, tzOf(s.branchId)) === true ? s : null);
+      return span ? (at.getTime() - span.startsAt.getTime()) / MIN : -1;
+    };
     const lateIns = live
       .map((s) => ({ s, rec: firstIn(s) }))
       .filter(({ s, rec }) => {
         if (!rec) return false;
         const p = policyFor(s.branchId);
-        const late = (rec.clockInAt.getTime() - s.startsAt.getTime()) / MIN;
+        const late = lateBy(s, rec.clockInAt);
         return p.lateArrivalEnabled && late >= p.lateArrivalMinutes && rec.clockInAt.getTime() >= now.getTime() - 2 * HOUR;
       });
     const lateFresh = await this.fresh(tx, lateIns.map(({ s }) => noticeKey('LATE_ARRIVAL', s.id, s.startsAt)));
@@ -368,7 +376,7 @@ export class RemindersService {
       const tz = tzOf(s.branchId);
       const person = ctx.people.get(s.membershipId)!;
       const branchName = ctx.branchById.get(s.branchId)!.name;
-      const late = Math.round((rec!.clockInAt.getTime() - s.startsAt.getTime()) / MIN);
+      const late = Math.round(lateBy(s, rec!.clockInAt));
       const ok = await this.once(
         tx,
         accountId,
@@ -717,7 +725,7 @@ export class RemindersService {
               select: { membershipId: true, branchId: true, clockInAt: true, clockOutAt: true, clockOutMissing: true },
               orderBy: { clockInAt: 'asc' },
             }),
-            this.approvedLeaves(tx, memberIds, dayDate, dayDate),
+            this.approvedLeaves(tx, memberIds, dayDate, new Date(dayDate.getTime() + DAY)),
             tx.scheduledNoticeLog.findMany({
               where: { entityId: { in: shifts.map((s) => s.id) }, kind: { in: ['NOT_STARTED', 'NOT_STARTED_MANUAL', 'LATE_ARRIVAL'] } },
               select: { entityId: true, kind: true, createdAt: true },
@@ -729,8 +737,9 @@ export class RemindersService {
         const b = branchById.get(s.branchId)!;
         const tolerance = policyOf(b.businessId).lateToleranceMinutes;
         const rec = records.find((r) => cameToShift(s, r, now)) ?? null;
-        const leave = leaves.some((l) => l.membershipId === s.membershipId && l.startDate <= dayDate && l.endDate >= dayDate);
-        const st = lateStatus({ startsAt: s.startsAt, endsAt: s.endsAt, firstClockIn: rec?.clockInAt ?? null, onLeave: leave }, now, tolerance);
+        const away = awayFor(leaves, s, b.timezone);
+        const span = expectedSpan(s, away);
+        const st = lateStatus({ ...(span ?? { startsAt: s.startsAt, endsAt: s.endsAt }), firstClockIn: span ? (rec?.clockInAt ?? null) : rec ? s.startsAt : null, onLeave: fullyAway(s, away) }, now, tolerance);
         const mine = notices.filter((n) => n.entityId === s.id);
         const manual = mine.find((n) => n.kind === 'NOT_STARTED_MANUAL');
         const cooldownLeft = manual ? Math.max(0, MANUAL_REMIND_COOLDOWN_MINUTES - minutesSince(manual.createdAt, now)) : 0;

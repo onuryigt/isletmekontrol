@@ -121,7 +121,7 @@ function CreateDialog({ open, from, onClose, maxDays, writeTools, readTools }: {
   };
   const url = mcpServerUrl();
   return (
-    <Dialog open={open} onClose={created ? undefined : close} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={created || create.isPending ? undefined : close} maxWidth="sm" fullWidth>
       <DialogTitle>{created ? t('Bağlantı anahtarı hazır') : from ? t('{ad} yeniden bağlansın', { ad: from.name }) : t('Asistan bağla')}</DialogTitle>
       <DialogContent>
         {created ? (
@@ -180,7 +180,7 @@ function CreateDialog({ open, from, onClose, maxDays, writeTools, readTools }: {
           </Button>
         ) : (
           <>
-            <Button onClick={close}>{t('Vazgeç')}</Button>
+            <Button onClick={close} disabled={create.isPending}>{t('Vazgeç')}</Button>
             <Button
               variant="contained"
               disabled={!name.trim() || create.isPending || (!!writeTools && !hasCategory(pick, readTools))}

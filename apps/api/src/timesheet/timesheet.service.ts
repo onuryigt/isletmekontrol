@@ -49,6 +49,7 @@ import {
 import { PDF_MIME } from '../pdf/pdf';
 import { timesheetFilename, timesheetPdf } from './timesheet-pdf';
 import { buildXlsx, XlsxCell } from './xlsx';
+import { awayFor } from '../workforce/leave-rules';
 
 const PERM = 'REPORT_VIEW';
 const MAX_HOLIDAYS_PER_ADD = 31;
@@ -184,8 +185,8 @@ export class TimesheetService {
       const [leaves, shiftRecords] = ids.length
         ? await Promise.all([
             tx.leaveRequest.findMany({
-              where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: dayDate(ext.to) }, endDate: { gte: dayDate(ext.from) } },
-              select: { membershipId: true, type: true, startDate: true, endDate: true },
+              where: { membershipId: { in: ids }, status: 'APPROVED', startDate: { lte: new Date(dayDate(ext.to).getTime() + 86_400_000) }, endDate: { gte: dayDate(ext.from) } },
+              select: { membershipId: true, type: true, startDate: true, endDate: true, startMinute: true, endMinute: true },
             }),
             // Devamsızlık için kişinin bütün şubelerdeki girişleri (başka şubede çalışmış olabilir).
             tx.attendanceRecord.findMany({
@@ -196,13 +197,18 @@ export class TimesheetService {
         : [[], []];
 
       const leaveByPerson = new Map<string, Map<string, string>>();
-      for (const l of leaves) {
+      // Saatlik izin günü izinli yapmaz: o gün çalışılmadıysa vardiyanın izinden kalan kısmına bakılır.
+      const hourlyByPerson = new Map<string, Set<string>>();
+      for (const l of [...leaves].sort((a, b) => Number(a.startMinute !== null) - Number(b.startMinute !== null))) {
         let m = leaveByPerson.get(l.membershipId);
         if (!m) leaveByPerson.set(l.membershipId, (m = new Map()));
         const s = isoDay(l.startDate) < ext.from ? ext.from : isoDay(l.startDate);
         const e = isoDay(l.endDate) > ext.to ? ext.to : isoDay(l.endDate);
         if (s > e) continue;
-        for (const d of daysBetween(s, e)) if (!m.has(d)) m.set(d, l.type);
+        for (const d of daysBetween(s, e)) if (!m.has(d)) {
+          m.set(d, l.type);
+          if (l.startMinute !== null) hourlyByPerson.set(l.membershipId, (hourlyByPerson.get(l.membershipId) ?? new Set()).add(d));
+        }
       }
 
       const netByPerson = new Map<string, Map<string, number>>();
@@ -222,6 +228,7 @@ export class TimesheetService {
       }
 
       const absentByPerson = new Map<string, Set<string>>();
+      const coveredDays: [string, string][] = [];
       // 46. aşama: gün gün planlı vardiya süresi (tahmini maaşın gün dökümü için).
       const plannedByPerson = new Map<string, Record<string, number>>();
       for (const sh of shifts) {
@@ -230,13 +237,15 @@ export class TimesheetService {
         let pm = plannedByPerson.get(sh.membershipId);
         if (!pm) plannedByPerson.set(sh.membershipId, (pm = {}));
         pm[d] = (pm[d] ?? 0) + Math.max(0, Math.round((sh.endsAt.getTime() - sh.startsAt.getTime()) / 60_000));
-        const onLeave = leaveByPerson.get(sh.membershipId)?.has(d) ?? false;
-        const res = evaluateShift(sh, shiftRecords, { graceMinutes: 0, now, onLeave });
+        const res = evaluateShift(sh, shiftRecords, { graceMinutes: 0, now, onLeave: awayFor(leaves, sh, branchTz.get(sh.branchId) ?? tz) });
+        if (res.outcome === 'ON_LEAVE') coveredDays.push([sh.membershipId, d]);
         if (res.outcome !== 'ABSENT') continue;
         let s = absentByPerson.get(sh.membershipId);
         if (!s) absentByPerson.set(sh.membershipId, (s = new Set()));
         s.add(d);
       }
+      // Saatlik izin bir vardiyanın tamamını kaplıyorsa ve aynı gün gelinmeyen başka vardiya yoksa gün izinlidir.
+      for (const [id, d] of coveredDays) if (!absentByPerson.get(id)?.has(d)) hourlyByPerson.get(id)?.delete(d);
 
       // 41. aşama: yöneticinin onayladığı ve onay bekleyen fazla mesai (bildirimden gelen).
       const declared = await overtimeByDay(tx, { membershipIds: people.map((m) => m.id), from, to });
@@ -264,6 +273,7 @@ export class TimesheetService {
               netByDay: netByPerson.get(m.id) ?? new Map(),
               openDays: openByPerson.get(m.id) ?? new Set(),
               leaveByDay: leaveByPerson.get(m.id) ?? new Map(),
+              partialLeaveDays: hourlyByPerson.get(m.id),
               absentDays: absentByPerson.get(m.id) ?? new Set(),
               paidLeaveTypes,
               weeklyOffMarks: offMarks.get(m.id),
