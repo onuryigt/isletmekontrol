@@ -8698,6 +8698,8 @@ model PosMenuItem {
   // ---- POS-4 ----
   /// Açık fiyatlı ürün (Kardo "dinamik fiyat"): satışta fiyat sorulur; katalog fiyatı önerilen fiyattır.
   openPrice           Boolean   @default(false) @map("open_price")
+  /// "Sorulmaya devam etsin" denen sabit fiyat önerisi: aynı fiyat bir daha önerilmez.
+  keptPrice           Int?      @map("kept_price")
   // ---- POS-5: personel puanı (Kardo "Personel Ürün Puanları") ----
   /// Personel bu ürünü puanla alabilir mi; kaç puanla ücretsiz.
   staffAllowed        Boolean   @default(false) @map("staff_allowed")

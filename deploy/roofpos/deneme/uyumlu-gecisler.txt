@@ -259,3 +259,5 @@
 20270301290700_rezervasyon_on_siparis 35add773c50384fe9b1082336db87e36e96b316159419a2c4376ba41f7286d42
 # Abonelikte saklanan öteki kartların yeni tablosu ve ödemeye boş kalabilen kart adı; eski sürüm okumaz ve yazmaz.
 20270301290800_abonelik_kartlari bdf22b50e344db53120464e27f1376eb8045cb57e76788a2dc3ce1249a5eaaf6
+# Geri çevrilen sabit fiyat önerisinin fiyatı: boş kalabilen yeni sütun; eski sürüm okumaz ve yazmaz.
+20270301290900_sabit_fiyat_onerisi d60b2e16ababf6022d1bd496438b03dbad9232511dc7c948f2ec0bc9eccbc80b

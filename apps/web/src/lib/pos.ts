@@ -537,6 +537,7 @@ export interface MenuAdmin {
   /** Varsa sunucu kasada elle yazılıp sık satılan ürünleri verir. */
   customSales?: boolean;
   unknownBarcodes?: boolean;
+  steadyPrices?: boolean;
   /** Varsa şubeye özel KDV oranı yazılabilir. */
   branchTax?: boolean;
   /** Varsa yazıcı ve sorulan seçim grupları tek şubede topluca değişir. */

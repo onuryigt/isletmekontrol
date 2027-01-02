@@ -5,7 +5,7 @@ import { CurrentAccess, RequirePermission } from '../common/decorators';
 import { PosCatalogD1bService } from './catalog-d1b.service';
 import { PosItemImageInterceptor } from './catalog-tools.controller';
 import type { ImageUpload } from './catalog-tools.service';
-import { CopyCategoryDto, HideBarcodeDto, ItemSalesQueryDto, MenuSalesQueryDto, PriceBatchQueryDto } from './d1b.dto';
+import { CopyCategoryDto, HideBarcodeDto, KeepPriceDto, ItemSalesQueryDto, MenuSalesQueryDto, PriceBatchQueryDto } from './d1b.dto';
 
 const Id = (name = 'id') => Param(name, new ParseUUIDPipe());
 
@@ -43,6 +43,20 @@ export class PosCatalogD1bController {
   @RequirePermission('POS_MANAGE')
   customSales(@CurrentAccess() access: Access, @Query() q: PriceBatchQueryDto) {
     return this.d1b.customSales(access, q.businessId);
+  }
+
+  /** Fiyatı satışta sorulan ama hep aynı yazılan ürünler. */
+  @Get('menu/steady-prices')
+  @RequirePermission('POS_MANAGE')
+  steadyPrices(@CurrentAccess() access: Access, @Query() q: PriceBatchQueryDto) {
+    return this.d1b.steadyPrices(access, q.businessId);
+  }
+
+  @Post('menu/steady-prices/keep')
+  @HttpCode(200)
+  @RequirePermission('POS_MANAGE')
+  keepPrice(@CurrentAccess() access: Access, @Body() dto: KeepPriceDto) {
+    return this.d1b.keepPrice(access, dto.businessId, dto.itemId, dto.price);
   }
 
   /** Kasada okutulup hiçbir üründe bulunamayan barkodlar. */
