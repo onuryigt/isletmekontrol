@@ -1,12 +1,15 @@
 /** Yarım kalan yeni kayıt: pencere kapanınca yazılan kaybolmaz, yeniden açılınca sorulur. */
+import { onlineManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { BRANCH_ID, BUSINESS_ID, gate, reply, signedInRoutes, type Route } from '../../../test/fakeApi';
 import { renderApp } from '../../../test/render';
 import { baseRoutes as denetimRoutes, managerAccess } from '../inspections/fixtures';
 import { baseRoutes, lookup, productList, signedIn, stockAccess, wasteList, WH_MAIN } from './fixtures';
+
+afterEach(() => onlineManager.setOnline(true));
 
 const KEPT = () => Object.keys(localStorage).filter((k) => k.startsWith('ik.formDraft.'));
 const BANNER = /Yarım kalan kaydınız var/;
@@ -70,7 +73,7 @@ describe('yarım kalan stok girişi', () => {
     await shut(dialog);
     dialog = await open();
     await user.type(within(dialog).getByLabelText('Fatura no'), 'YENI');
-    expect(within(dialog).getByText(BANNER)).toHaveTextContent('şu an yazdıklarınızın yerine geçer');
+    expect(within(dialog).getByText(BANNER)).toHaveTextContent('Karar verene kadar yeni yazdıklarınız saklanmaz');
     expect(localStorage.getItem(KEPT()[0])).toContain('ESKI');
     await user.click(within(dialog).getByRole('button', { name: 'Sil' }));
     expect(localStorage.getItem(KEPT()[0])).toContain('YENI');
@@ -93,6 +96,57 @@ describe('yarım kalan stok girişi', () => {
     localStorage.setItem(KEPT()[0], localStorage.getItem(KEPT()[0])!.replace(/}$/, ',"sent":true}'));
     await shut(dialog);
     expect(within(await open()).getByText(BANNER)).toHaveTextContent('önce listede olup olmadığına bakın');
+  });
+
+  it('yanıtı kaybolan kayıt sürdürülünce aynı istek kimliğiyle gider; uyarı ve kimlik yenilemede de kalır', async () => {
+    const first = start(() => reply(503, { message: 'Yanıt yok' }));
+    let dialog = await open();
+    await pickFlour(dialog);
+    await user.type(within(dialog).getByLabelText('1. satır miktar'), '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Girişi kaydet' }));
+    await within(dialog).findByText(/Yanıt yok/);
+    const id = (first.api.find('POST', '/stock/entries')[0].body as { clientRequestId: string }).clientRequestId;
+    first.unmount();
+    // İki kez yenilenir: sürdürmek de sonraki ret de uyarıyı ve kimliği silmez.
+    for (const last of [false, true]) {
+      const again = start(reply(403, { statusCode: 403, message: 'Yetkiniz yok.' }));
+      dialog = await open();
+      expect(within(dialog).getByText(BANNER)).toHaveTextContent('önce listede olup olmadığına bakın');
+      await user.click(within(dialog).getByRole('button', { name: 'Devam et' }));
+      expect(within(dialog).getByText(/önce listede olup olmadığına bakın/)).toBeVisible();
+      if (last) {
+        await user.click(within(dialog).getByRole('button', { name: 'Girişi kaydet' }));
+        await within(dialog).findByText('Yetkiniz yok.');
+        expect(again.api.find('POST', '/stock/entries')[0].body).toMatchObject({ clientRequestId: id });
+      }
+      expect(JSON.parse(localStorage.getItem(KEPT()[0])!)).toMatchObject({ sent: true, id });
+      again.unmount();
+    }
+  });
+
+  it('bağlantı yokken form kilitlenmez; kayıt gitmediği için "gönderilmişti" denmez', async () => {
+    const { api } = start();
+    const dialog = await open();
+    await pickFlour(dialog);
+    await user.type(within(dialog).getByLabelText('1. satır miktar'), '2');
+    onlineManager.setOnline(false);
+    await user.click(within(dialog).getByRole('button', { name: 'Girişi kaydet' }));
+    await within(dialog).findByText(/Sunucuya ulaşılamadı/);
+    expect(api.find('POST', '/stock/entries')).toHaveLength(0);
+    expect(localStorage.getItem(KEPT()[0])).not.toContain('"sent":true');
+    await shut(dialog);
+  });
+
+  it('başka sekmede gönderilip sonucu beklenen taslak ezilmez; yazılan gün saklanır', async () => {
+    start();
+    const dialog = await open();
+    await user.type(within(dialog).getByLabelText('Fatura no'), 'A');
+    const own = JSON.parse(localStorage.getItem(KEPT()[0])!);
+    expect(own.v.entryDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const other = JSON.stringify({ ...own, sent: true });
+    localStorage.setItem(KEPT()[0], other);
+    await user.type(within(dialog).getByLabelText('Fatura no'), 'B');
+    expect(localStorage.getItem(KEPT()[0])).toBe(other);
   });
 
   it('bir haftadan eski ya da bozuk taslak sorulmaz', async () => {
@@ -170,6 +224,20 @@ describe('öteki uzun formlar', () => {
     dialog = await openForm('Ürün ekle', 'Ürün kartı ekle');
     await user.click(within(dialog).getByRole('button', { name: 'Devam et' }));
     expect(within(dialog).getByRole('textbox', { name: /Ürün adı/ })).toHaveValue('Badem sütü');
+  });
+
+  it('sipariş bağlantı yokken kilitlenmez', async () => {
+    const order = forms[0];
+    renderApp(order.path, { ...signedIn, routes: { ...baseRoutes(stockAccess()), 'GET /stock/products/lookup': lookup, ...order.routes } });
+    const dialog = await openForm(order.button, order.title);
+    await user.click(within(dialog).getByRole('combobox', { name: /Tedarikçi/ }));
+    await user.click(await screen.findByRole('option', { name: /Güven Toptan/ }));
+    await pickFlour(dialog);
+    await user.type(within(dialog).getByLabelText('1. satır miktar'), '2');
+    onlineManager.setOnline(false);
+    await user.click(within(dialog).getByRole('button', { name: 'Taslak sipariş oluştur' }));
+    await within(dialog).findByText(/Sunucuya ulaşılamadı/);
+    await shut(dialog);
   });
 
   it('şubelere mesaj: yazı geri gelir, gönderilince taslak kalmaz', async () => {

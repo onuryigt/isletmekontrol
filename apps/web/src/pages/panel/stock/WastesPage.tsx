@@ -113,7 +113,7 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
   const units = lookup.data?.units ?? [];
   const reasonList = reasons.data?.items ?? [];
   const { isCurrentSession, reportUnsentFile } = useSession();
-  const { create, close, confirmation } = useStockCreate(onClose, '/stock/wastes', STOCK_INVALIDATE);
+  const { create, close, confirmation, request } = useStockCreate(onClose, '/stock/wastes', STOCK_INVALIDATE);
   const save = useStockSave(async (api, v: { body: Record<string, unknown>; photos: (File | null)[] }) => {
     const res = await create<{ items: Waste[] }>(v.body);
     // Fotoğraflar kayıttan sonra yüklenir; biri yüklenemezse kayıt yine de geçerlidir.
@@ -131,13 +131,15 @@ function WasteDialog({ scope, selectedWarehouse, onClose }: { selectedWarehouse?
 
   const draft = useFormDraft({
     form: 'zayi',
+    request,
+    files: lines.some((l) => l.photo),
     // Fotoğraf cihazda saklanmaz; sürdürülen kayıtta yeniden eklenir.
-    value: lines.some((l) => l.productId) ? { warehouseId, pickedWasteDate, lines: lines.map((l) => ({ ...l, photo: null })) } : null,
+    value: lines.some((l) => l.productId) ? { warehouseId, wasteDate, lines: lines.map((l) => ({ ...l, photo: null })) } : null,
     save,
     usable: (v) => !v.warehouseId || warehouses.some((w) => w.id === v.warehouseId),
     restore: (v) => {
       setWarehouseId(v.warehouseId);
-      setWasteDate(v.pickedWasteDate);
+      setWasteDate(v.wasteDate);
       setLines(v.lines.map((l) => ({ ...l, key: emptyLine().key })));
     },
   });

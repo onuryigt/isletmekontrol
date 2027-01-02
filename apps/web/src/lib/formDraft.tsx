@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { t } from '../i18n';
 import { fmtDateTime } from './format';
-import { answerLost } from './safePost';
+import { answerLost, neverSent } from './safePost';
 import { useSession } from './session';
 
 const PREFIX = 'ik.formDraft.';
@@ -20,6 +20,10 @@ interface Stored<V> {
   at: string;
   /** Kaydetme isteği gitti, sonucu öğrenilemedi. */
   sent?: boolean;
+  /** Giden isteğin kimliği: aynı kimlikle sürerse sunucu ikinci kayıt açmaz. */
+  id?: string;
+  /** Ekli dosya vardı; cihazda saklanmaz. */
+  files?: boolean;
 }
 
 function readDraft<V>(key: string | null): (Stored<V> & { raw: string }) | null {
@@ -33,7 +37,7 @@ function readDraft<V>(key: string | null): (Stored<V> & { raw: string }) | null 
       localStorage.removeItem(key);
       return null;
     }
-    return { v: d.v, at: d.at!, sent: d.sent === true, raw };
+    return { v: d.v, at: d.at!, sent: d.sent === true, id: typeof d.id === 'string' ? d.id : undefined, files: d.files === true, raw };
   } catch {
     return null;
   }
@@ -49,7 +53,7 @@ function dropDraft(key: string | null, raw: string | null) {
   }
 }
 
-export function useFormDraft<V extends object>({ form, value, save, restore, usable }: {
+export function useFormDraft<V extends object>({ form, value, save, restore, usable, request, files = false }: {
   /** Formun adı; düzenleme ya da hazır gelen kayıtta null (taslak tutulmaz). */
   form: string | null;
   /** Saklanacak alanlar; yazılmaya değer bir şey yoksa null. */
@@ -58,6 +62,10 @@ export function useFormDraft<V extends object>({ form, value, save, restore, usa
   restore(v: V): void;
   /** Taslak şu an açılabilir mi (ör. deposu seçili şubede mi); açılamıyorsa sorulmaz, üzerine de yazılmaz. */
   usable?(v: V): boolean;
+  /** Tekrarı sunucunun tanıdığı kayıtlarda isteğin kimliği. */
+  request?: { id: string | null; resume(id: string): void };
+  /** Formda ekli dosya ya da fotoğraf var mı. */
+  files?: boolean;
 }): { notice: ReactNode; /** Kayıt yazıldı ya da kişi vazgeçti: taslak silinir. */ clear(): void } {
   const { accountId, user, view } = useSession();
   const key = form && accountId && user && !view ? `${PREFIX}${accountId}.${user.id}.${form}` : null;
@@ -65,7 +73,14 @@ export function useFormDraft<V extends object>({ form, value, save, restore, usa
   const mine = useRef<string | null>(null);
   const done = useRef(false);
   const content = value && JSON.stringify(value);
-  const sent = save.isPending || (!!save.error && answerLost(save.error));
+  /** Sürdürülen taslak: uyarısı form kapanana kadar görünür. */
+  const [resumed, setResumed] = useState<{ sent: boolean; files: boolean } | null>(null);
+  // Sonucu bir kez belirsiz kalan kayıt, sonraki ret (yetki, çakışma) ile kesinleşmez; kaydedilene ya da silinene kadar belirsizdir.
+  const lost = !!save.error && answerLost(save.error) && !neverSent(save.error);
+  const [unsure, setUnsure] = useState(false);
+  if (lost && !unsure) setUnsure(true);
+  const sent = save.isPending || lost || unsure;
+  const requestId = (sent && request?.id) || null;
 
   useEffect(() => {
     // Eskisi için karar verilmeden üzerine yazılmaz.
@@ -75,21 +90,25 @@ export function useFormDraft<V extends object>({ form, value, save, restore, usa
       mine.current = null;
       return;
     }
-    const raw = `{"v":${content},"at":${JSON.stringify(new Date().toISOString())}${sent ? ',"sent":true' : ''}}`;
+    const raw = `{"v":${content},"at":${JSON.stringify(new Date().toISOString())}${sent ? ',"sent":true' : ''}${requestId ? `,"id":${JSON.stringify(requestId)}` : ''}${files || resumed?.files ? ',"files":true' : ''}}`;
     try {
+      // Başka sekmede gönderilip sonucu beklenen taslak ezilmez.
+      if (localStorage.getItem(key) !== mine.current && readDraft<V>(key)?.sent) return;
       localStorage.setItem(key, raw);
       mine.current = raw;
     } catch {
       // Depolama dolu ya da kapalı: form eskisi gibi çalışır.
     }
-  }, [key, found, content, sent]);
+  }, [key, found, content, sent, requestId, files, resumed]);
 
   const clear = () => {
     done.current = true;
     dropDraft(key, mine.current);
   };
 
-  const notice = found && !save.isPending && (usable?.(found.v) ?? true) && (
+  const SENT = t('Gönderilmişti ama sonucu öğrenilemedi; önce listede olup olmadığına bakın.');
+  const FILES = t('Eklenen dosya ve fotoğraflar saklanmadı; yeniden ekleyin.');
+  const open = found && !save.isPending && (usable?.(found.v) ?? true) && (
     <Alert
       severity={found.sent ? 'warning' : 'info'}
       role="status"
@@ -102,6 +121,9 @@ export function useFormDraft<V extends object>({ form, value, save, restore, usa
             onClick={() => {
               mine.current = found.raw;
               restore(found.v);
+              if (found.id) request?.resume(found.id);
+              setUnsure(!!found.sent);
+              setResumed({ sent: !!found.sent, files: !!found.files });
               setFound(null);
             }}
           >
@@ -121,9 +143,17 @@ export function useFormDraft<V extends object>({ form, value, save, restore, usa
       }
     >
       {t('Yarım kalan kaydınız var ({zaman}).', { zaman: fmtDateTime(found.at) })}
-      {found.sent ? ` ${t('Gönderilmişti ama sonucu öğrenilemedi; önce listede olup olmadığına bakın.')}` : ''}
-      {content !== null ? ` ${t('Devam ederseniz şu an yazdıklarınızın yerine geçer.')}` : ''}
+      {found.sent ? ` ${SENT}` : ''}
+      {found.files ? ` ${FILES}` : ''}
+      {content !== null ? ` ${t('Karar verene kadar yeni yazdıklarınız saklanmaz; devam ederseniz onların yerine geçer.')}` : ''}
     </Alert>
   );
-  return { notice, clear };
+  // Kaybolan yanıtın kendi hatası formda zaten yazar; sonraki hata onu örterse burada kalır.
+  const warn = resumed?.sent || (unsure && !lost && !save.isPending);
+  const after = !found && (warn || resumed?.files) && (
+    <Alert severity={warn ? 'warning' : 'info'} role="status" sx={{ mb: 2 }}>
+      {[warn && SENT, resumed?.files && FILES].filter(Boolean).join(' ')}
+    </Alert>
+  );
+  return { notice: open || after, clear };
 }
