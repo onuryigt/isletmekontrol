@@ -41,6 +41,7 @@ import { type FormEvent, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import { ConfirmDialog, EmptyState, ErrorAlert } from '../../../components/common';
+import { ReasonSuggestions } from './ReasonSuggestions';
 import { CategoryRateFields, DiscountNameFields, rateOf, type RateRow, rateRows } from './DiscountScopeFields';
 import { PART, withPart } from './common';
 import { SectionCard, StatusBadge } from '../../../components/ui';
@@ -478,6 +479,7 @@ export function ReasonsTab({ data }: { data: OpsAdmin }) {
           </Box>
         ))}
       </Typography>
+      <ReasonSuggestions data={data} />
       <Tabs value={kind} onChange={(_, v: ReasonKindKey) => setKind(v)} aria-label={translate('Sebep türleri')} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
         {kinds.map((k) => (
           <Tab key={k.key} value={k.key} label={`${k.label}${ownCount(k.key) ? ` (${ownCount(k.key)})` : ''}`} id={`pos-reason-tab-${k.key}`} aria-controls={`pos-reason-panel-${k.key}`} />

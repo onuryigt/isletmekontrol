@@ -19,6 +19,8 @@ export class CreateReasonDto {
   @IsIn(REASON_KINDS) kind!: (typeof REASON_KINDS)[number];
   @Transform(trim) @IsString() @Length(1, 80) name!: string;
   @IsOptional() @IsBoolean() needsNote?: boolean;
+  /** Türün kendi listesi yoksa hazır liste de eklenir; yoksa tek sebep hazır listenin yerine geçerdi. */
+  @IsOptional() @IsBoolean() keepDefaults?: boolean;
 }
 
 export class UpdateReasonDto {

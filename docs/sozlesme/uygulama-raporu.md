@@ -83,3 +83,5 @@ Satırlar `groups`, son satır "Toplam" (`current`). Başlıklar istek dilindedi
 | 400 | Tarih biçimi, bitiş başlangıçtan önce, 731 günden uzun aralık, listede olmayan `days` ya da `group` |
 | 403 | `LOYALTY_MANAGE` yok ya da işletmenin tamamını kapsamıyor |
 | 404 | İşletme ya da `branchId` bulunamadı |
+
+**Memnun kalmayanların konuları.** `GET /mobile-admin/ratings` yanıtındaki `topics` (`{ comments, topics: [{ key, count }] }` ya da `null`), seçilen dönem ve şubede 3 yıldız ve altı puanla yazılan yorumlarda en az üç kez geçen konulardır; son 5.000 yoruma bakılır. `topic=WAIT` gibi bir konu verilince liste ve `total` o yorumlara daralır, ortalama ve `count` değişmez. Sözlük QR görüşleriyle aynıdır (`pos/qr/feedback-topics`). Alan yoksa sunucu eskidir, `topic` göndermeyin.

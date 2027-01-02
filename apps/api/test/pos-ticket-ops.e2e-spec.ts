@@ -393,6 +393,34 @@ describe('POS-4 adisyon işlemleri ve yerinde onay', () => {
     await api(waiter).get('/pos/ops').query({ businessId: A.businessId }).expect(403);
   });
 
+  it('kasada "Diğer" diye elle sık yazılan sebep önerilir; eklenince hazır liste kaybolmaz ve öneri düşer', async () => {
+    const read = async () => (await api(A).get('/pos/ops/reasons/suggestions').query({ businessId: A.businessId }).expect(200)).body;
+    const before = await read();
+    expect(before).toMatchObject({ days: 90, unused: [] });
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const t = await ticketWith(M(), [[cayId, 1], [kebapId, 1]]);
+      ids.push(t.id);
+      await cmd(M(), t, { type: 'TREAT', lineIds: t.lines.map((l: any) => l.id), reason: 'Diğer', reasonNote: i % 2 ? 'Açılış haftası' : 'açılış haftası.' });
+    }
+    expect(await read()).toEqual(before);
+    await db.query(`SET session_replication_role = replica`);
+    for (const [i, id] of ids.entries()) await db.query(`UPDATE pos_ticket_events SET created_at = created_at - make_interval(days => $2) WHERE ticket_id = $1`, [id, i]);
+    await db.query(`SET session_replication_role = origin`);
+    expect((await read()).suggestions).toEqual([...before.suggestions, { kind: 'TREAT', text: 'açılış haftası', uses: 5, days: 5 }]);
+    await api(A).post('/pos/ops/reasons').send({ businessId: A.businessId, kind: 'TREAT', name: 'açılış haftası', keepDefaults: true }).expect(201);
+    expect((await read()).suggestions).toEqual(before.suggestions);
+    const names = async () => (await M().get('/pos/terminal/ops').expect(200)).body.reasons.TREAT.map((r: any) => r.name);
+    const all = ['İşletme ikramı', 'Sadık müşteri', 'Gecikme telafisi', 'Personel', 'Diğer', 'açılış haftası'];
+    expect(await names()).toEqual(all);
+    // Hepsi arşivlenince kasa hazır listeye döner; sonraki ekleme arşivdeki kayıtları açar, ikizini yazmaz.
+    const rows = (await api(A).get('/pos/ops').query({ businessId: A.businessId }).expect(200)).body.reasons.filter((r: any) => r.kind === 'TREAT');
+    for (const r of rows) await api(A).patch(`/pos/ops/reasons/${r.id}`).send({ archived: true }).expect(200);
+    await api(A).post('/pos/ops/reasons').send({ businessId: A.businessId, kind: 'TREAT', name: 'Komşu esnaf', keepDefaults: true }).expect(201);
+    expect(await names()).toEqual([...all.slice(0, 5), 'Komşu esnaf']);
+    await api(waiter).get('/pos/ops/reasons/suggestions').query({ businessId: A.businessId }).expect(403);
+  });
+
   it('zayi edilen kalem reçeteyle stoktan "zayi" hareketi olarak düşer; satılan kısım "satış" olarak', async () => {
     await api(A).put('/modules/STOCK').send({ enabled: true }).expect(200);
     const units = (await api(A).get('/stock/units').expect(200)).body.items;
