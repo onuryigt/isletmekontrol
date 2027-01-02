@@ -7,6 +7,7 @@ import ArchiveIcon from '@mui/icons-material/ArchiveOutlined';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -16,6 +17,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   FormControlLabel,
   Grid,
   IconButton,
@@ -61,12 +63,19 @@ import {
 } from '../../../lib/network';
 import { useAccountMutation, useMembers, useTaskDay } from '../../../lib/queries';
 import { useAccess } from '../../../lib/session';
+import { todayKey } from '../../../lib/personnel';
 import { isTaskHq } from '../../../lib/taskFlow';
 import { useSession } from '../../../lib/session';
 import { t as translate } from '../../../i18n';
 
-const todayKey = () => new Date().toISOString().slice(0, 10);
 const shiftDay = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Geri alınamayan silmeden önce ne olacağını söyleyip sorar. */
+interface Removal { title: string; text: string; confirm: string; id: string }
+
+function RemoveDialog({ value, pending, error, onClose, onConfirm }: { value: Removal | null; pending: boolean; error: unknown; onClose(): void; onConfirm(id: string): void }) {
+  return <ConfirmDialog open={!!value} title={value?.title ?? ''} text={value?.text ?? ''} confirmLabel={value?.confirm ?? ''} danger busy={pending} error={error} onClose={onClose} onConfirm={() => { if (value) onConfirm(value.id); }} />;
+}
 
 // ---------------------------------------------------------------------------
 // Hedef seçici (şube, bölge, format)
@@ -123,6 +132,10 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
   }, NETWORK_KEYS);
   const archiveFormat = useAccountMutation((api, id: string) => api.delete(`/network/formats/${id}`), NETWORK_KEYS);
   const tops = data.regions.filter((r) => !r.parentId);
+  const [dropRegion, setDropRegion] = useState<Removal | null>(null);
+  const [dropFormat, setDropFormat] = useState<Removal | null>(null);
+  const askRegion = (r: { id: string; name: string }) => { archiveRegion.reset(); setDropRegion({ id: r.id, title: translate('{name} arşivlensin mi?', { name: r.name }), text: translate('Bölge ve altındaki alanlar arşivlenir, şubeleri bölgesiz kalır. Bölge sorumlusu bu şubelere bölgesi üzerinden ulaşamaz.'), confirm: translate('Arşivle') }); };
+  const askFormat = (f: { id: string; name: string }) => { archiveFormat.reset(); setDropFormat({ id: f.id, title: translate('{name} arşivlensin mi?', { name: f.name }), text: translate('Arşivlenen format seçimlerden kalkar; bu formattaki şubeler formatsız kalır.'), confirm: translate('Arşivle') }); };
   return (
     <Stack spacing={3}>
       <Card sx={{ p: 2 }} data-tour="ag-bolge">
@@ -130,15 +143,15 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
           <Typography variant="h6" component="h2">{translate('Bölgeler ve alanlar')}</Typography>
           {data.canManageNetwork && <Button startIcon={<AddIcon />} onClick={() => setRegion({ name: '', code: '', parentId: '', managerMembershipId: '' })}>{translate('Bölge ekle')}</Button>}
         </Stack>
-        {(saveRegion.error || archiveRegion.error) && <ErrorAlert error={saveRegion.error ?? archiveRegion.error} />}
+        <RemoveDialog value={dropRegion} pending={archiveRegion.isPending} error={archiveRegion.error} onClose={() => setDropRegion(null)} onConfirm={(id) => archiveRegion.mutate(id, { onSuccess: () => setDropRegion(null) })} />
         {!data.regions.length ? <Typography color="text.secondary">{translate('Henüz bölge yok. Bölge ekleyin, alanları bir bölgenin altına koyun.')}</Typography> : (
           <Stack spacing={1}>
             {tops.map((r) => (
               <Box key={r.id}>
-                <RegionLine r={r} canEdit={data.canManageNetwork} onEdit={() => setRegion({ id: r.id, name: r.name, code: r.code ?? '', parentId: '', managerMembershipId: r.managerMembershipId ?? '' })} onArchive={() => archiveRegion.mutate(r.id)} />
+                <RegionLine r={r} canEdit={data.canManageNetwork} onEdit={() => setRegion({ id: r.id, name: r.name, code: r.code ?? '', parentId: '', managerMembershipId: r.managerMembershipId ?? '' })} onArchive={() => askRegion(r)} />
                 {data.regions.filter((a) => a.parentId === r.id).map((a) => (
                   <Box key={a.id} sx={{ pl: 3 }}>
-                    <RegionLine r={a} canEdit={data.canManageNetwork} onEdit={() => setRegion({ id: a.id, name: a.name, code: a.code ?? '', parentId: r.id, managerMembershipId: a.managerMembershipId ?? '' })} onArchive={() => archiveRegion.mutate(a.id)} />
+                    <RegionLine r={a} canEdit={data.canManageNetwork} onEdit={() => setRegion({ id: a.id, name: a.name, code: a.code ?? '', parentId: r.id, managerMembershipId: a.managerMembershipId ?? '' })} onArchive={() => askRegion(a)} />
                   </Box>
                 ))}
               </Box>
@@ -152,11 +165,11 @@ export function RegionsTab({ data }: { data: NetworkOverview }) {
           <Typography variant="h6" component="h2">{translate('Şube formatları')}</Typography>
           {data.canManageNetwork && <Button startIcon={<AddIcon />} onClick={() => setFormat({ name: '', description: '' })}>{translate('Format ekle')}</Button>}
         </Stack>
-        {(saveFormat.error || archiveFormat.error) && <ErrorAlert error={saveFormat.error ?? archiveFormat.error} />}
+        <RemoveDialog value={dropFormat} pending={archiveFormat.isPending} error={archiveFormat.error} onClose={() => setDropFormat(null)} onConfirm={(id) => archiveFormat.mutate(id, { onSuccess: () => setDropFormat(null) })} />
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {data.formats.map((f) => (
             <Chip key={f.id} label={translate('{name} · {branchCount} şube', { name: f.name, branchCount: f.branchCount })} onClick={data.canManageNetwork ? () => setFormat({ id: f.id, name: f.name, description: f.description ?? '' }) : undefined}
-              onDelete={data.canManageNetwork ? () => archiveFormat.mutate(f.id) : undefined} />
+              onDelete={data.canManageNetwork ? () => askFormat(f) : undefined} />
           ))}
           {!data.formats.length && <Typography color="text.secondary">{translate('Henüz format yok (cadde, AVM, kiosk ...).')}</Typography>}
         </Stack>
@@ -337,8 +350,9 @@ function ProjectCard({ p }: { p: OpeningProject }) {
   const remove = useAccountMutation((api, stepId: string) => api.delete(`/network/openings/${p.id}/steps/${stepId}`), NETWORK_KEYS);
   const add = useAccountMutation((api, body: unknown) => api.post(`/network/openings/${p.id}/steps`, body), NETWORK_KEYS);
   const finish = useAccountMutation((api, status: string) => api.patch(`/network/openings/${p.id}`, { status }), NETWORK_KEYS);
+  const [drop, setDrop] = useState<Removal | null>(null);
   const phases = [...new Set(p.steps.map((s) => s.phase))];
-  const err = update.error ?? toTask.error ?? remove.error ?? add.error ?? finish.error;
+  const err = update.error ?? toTask.error ?? add.error ?? finish.error;
   return (
     <Card sx={{ p: 2 }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
@@ -357,6 +371,7 @@ function ProjectCard({ p }: { p: OpeningProject }) {
       <LinearProgress variant="determinate" value={p.progress.percent} sx={{ my: 1.5 }} aria-label={translate('{name} ilerleme', { name: p.name })} />
       <Typography variant="caption" color="text.secondary">{fmtPct(p.progress.percent, 2)} · {translate('{yapilan}/{toplam} adım', { yapilan: p.progress.done, toplam: p.progress.total })}{p.progress.maxLateDays ? ` · ${translate('en uzun gecikme {n} gün', { n: p.progress.maxLateDays })}` : ''}</Typography>
       {err && <ErrorAlert error={err} />}
+      <RemoveDialog value={drop} pending={remove.isPending} error={remove.error} onClose={() => setDrop(null)} onConfirm={(id) => remove.mutate(id, { onSuccess: () => setDrop(null) })} />
       {phases.map((phase) => (
         <Box key={phase} sx={{ mt: 1.5 }}>
           <Typography variant="subtitle2">{phase}</Typography>
@@ -368,7 +383,7 @@ function ProjectCard({ p }: { p: OpeningProject }) {
               {s.assigneeName && <Chip size="small" label={s.assigneeName} />}
               {s.taskId && <Chip size="small" color="info" label={translate('Görevde')} />}
               {p.canEdit && !s.doneAt && !s.taskId && p.status === 'ACTIVE' && <Button size="small" onClick={() => toTask.mutate(s.id)}>{translate('Göreve çevir')}</Button>}
-              {p.canEdit && p.status === 'ACTIVE' && <IconButton size="small" aria-label={translate('{title} sil', { title: s.title })} onClick={() => remove.mutate(s.id)}><DeleteIcon fontSize="small" /></IconButton>}
+              {p.canEdit && p.status === 'ACTIVE' && <IconButton size="small" aria-label={translate('{title} sil', { title: s.title })} onClick={() => { remove.reset(); setDrop({ id: s.id, title: translate('{title} silinsin mi?', { title: s.title }), text: translate('Adım açılış projesinden kalkar; geri alınamaz.'), confirm: translate('Sil') }); }}><DeleteIcon fontSize="small" /></IconButton>}
             </Stack>
           ))}
         </Box>
@@ -401,6 +416,8 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
   const { api } = useSession();
   const [status, setStatus] = useState('');
   const [edit, setEdit] = useState<Partial<BranchDoc> & { branchId: string } | null>(null);
+  const [drop, setDrop] = useState<Removal | null>(null);
+  const askRemove = (d: BranchDoc) => { remove.reset(); setDrop({ id: d.id, title: translate('{title} silinsin mi?', { title: d.title }), text: d.hasFile ? translate('{sube} şubesinin belgesi, yüklenen dosyasıyla birlikte kalıcı olarak silinir.', { sube: d.branchName }) : translate('{sube} şubesinin belge kaydı kalıcı olarak silinir.', { sube: d.branchName }), confirm: translate('Sil') }); };
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
   const save = useAccountMutation((api, d: NonNullable<typeof edit>) => {
@@ -422,6 +439,8 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
   if (q.isLoading) return <Loading />;
   if (q.error) return <ErrorAlert error={q.error} onRetry={() => q.refetch()} />;
   const docs = q.data!;
+  const add = (branchId: string, kind = docs.kinds[0]) => { save.reset(); setEdit({ branchId, kind: kind.key, title: kind.label, warnDays: 30 }); };
+  const kindLabel = (key?: string) => docs.kinds.find((k) => k.key === key)?.label ?? '';
   return (
     <Stack spacing={2} data-tour="ag-belge">
       <Grid container spacing={2}>
@@ -434,17 +453,31 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {translate('Zorunlu türler: {turler}.', { turler: docs.kinds.filter((k) => k.required).map((k) => k.label).join(', ') })}
         </Typography>
-        <Stack spacing={1}>
-          {docs.compliance.map((c) => (
-            <Stack key={c.branchId} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-              <Typography sx={{ minWidth: 160 }} fontWeight={600}>{c.branchName}</Typography>
-              <LinearProgress variant="determinate" value={c.percent} sx={{ flex: 1 }} color={c.percent === 100 ? 'success' : c.percent >= 50 ? 'warning' : 'error'} aria-label={translate('{branchName} uyum', { branchName: c.branchName })} />
-              <Typography variant="body2" sx={{ minWidth: 48 }}>{fmtPct(c.percent, 2)}</Typography>
-              <Typography variant="caption" color="text.secondary">
-                {[...c.missing.map((m) => translate('Eksik: {ad}', { ad: m })), ...c.expired.map((m) => translate('Doldu: {ad}', { ad: m }))].join(' · ')}
-              </Typography>
-            </Stack>
-          ))}
+        <Stack divider={<Divider />} spacing={1.5}>
+          {docs.compliance.map((c) => {
+            const mine = editable.some((b) => b.branchId === c.branchId);
+            return (
+              <Box key={c.branchId}>
+                <Stack direction="row" spacing={1.5} alignItems="center">
+                  <Typography sx={{ flex: { xs: 1, sm: '0 0 160px' }, minWidth: 0 }} fontWeight={600}><bdi>{c.branchName}</bdi></Typography>
+                  <LinearProgress variant="determinate" value={c.percent} sx={{ flex: 1 }} color={c.percent === 100 ? 'success' : c.percent >= 50 ? 'warning' : 'error'} aria-label={translate('{branchName} uyum', { branchName: c.branchName })} />
+                  <Typography variant="body2" sx={{ minWidth: 48 }} textAlign="end">{fmtPct(c.percent, 2)}</Typography>
+                </Stack>
+                {c.expired.length > 0 && <Typography variant="body2" color="error" sx={{ mt: 0.5 }}>{translate('Süresi dolan: {liste}', { liste: c.expired.join(', ') })}</Typography>}
+                {c.missing.length > 0 && (
+                  <Stack direction="row" useFlexGap flexWrap="wrap" alignItems="center" spacing={1} sx={{ mt: 1 }}>
+                    <Typography variant="body2" color="text.secondary">{translate('Eksik:')}</Typography>
+                    {c.missing.map((m) => {
+                      const kind = docs.kinds.find((k) => k.label === m);
+                      return mine && kind
+                        ? <Chip key={m} variant="outlined" icon={<AddIcon />} label={m} aria-label={translate('{sube}: {belge} ekle', { sube: c.branchName, belge: m })} onClick={() => add(c.branchId, kind)} sx={{ minHeight: { xs: 44, md: 32 }, maxWidth: '100%' }} />
+                        : <Chip key={m} variant="outlined" label={m} sx={{ maxWidth: '100%' }} />;
+                    })}
+                  </Stack>
+                )}
+              </Box>
+            );
+          })}
         </Stack>
       </Card>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between">
@@ -452,9 +485,10 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
           <MenuItem value="">{translate('Tümü')}</MenuItem>
           {Object.entries(DOC_STATUS).map(([k, v]) => <MenuItem key={k} value={k}>{v.label}</MenuItem>)}
         </TextField>
-        {editable.length > 0 && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEdit({ branchId: editable[0].branchId, kind: docs.kinds[0].key, title: docs.kinds[0].label, warnDays: 30 })}>{translate('Belge ekle')}</Button>}
+        {editable.length > 0 && <Button variant="contained" startIcon={<AddIcon />} onClick={() => add(editable[0].branchId)}>{translate('Belge ekle')}</Button>}
       </Stack>
-      {(remove.error || upload.error) && <ErrorAlert error={remove.error ?? upload.error} />}
+      {upload.error && <ErrorAlert error={upload.error} />}
+      <RemoveDialog value={drop} pending={remove.isPending} error={remove.error} onClose={() => setDrop(null)} onConfirm={(id) => remove.mutate(id, { onSuccess: () => setDrop(null) })} />
       <input ref={fileRef} type="file" hidden accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => {
         const f = e.target.files?.[0];
         if (f && uploadFor) upload.mutate({ id: uploadFor, file: f });
@@ -470,7 +504,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
           subtitle: `${d.branchName} · ${d.kindLabel}`,
           badge: <StatusBadge status={DOC_STATUS[d.status].tone} label={translate(DOC_STATUS[d.status].label)} />,
           fields: [!!d.expiresOn && { label: translate('Bitiş'), value: `${fmtDate(d.expiresOn)}${d.daysLeft !== null ? ` (${translate('{n} gün', { n: d.daysLeft })})` : ''}` }, !!d.number && { label: translate('No'), value: d.number }],
-          actions: <DocActions d={d} onEdit={() => setEdit({ ...d })} onRemove={() => remove.mutate(d.id)} onUpload={() => { setUploadFor(d.id); fileRef.current?.click(); }} onDownload={() => void download(d)} />,
+          actions: <DocActions d={d} onEdit={() => setEdit({ ...d })} onRemove={() => askRemove(d)} onUpload={() => { setUploadFor(d.id); fileRef.current?.click(); }} onDownload={() => void download(d)} />,
         })}
       >
         <TableContainer component={Card}>
@@ -493,7 +527,7 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
                   <TableCell>{d.title}{d.number ? ` · ${d.number}` : ''}</TableCell>
                   <TableCell>{d.expiresOn ? `${fmtDate(d.expiresOn)}${d.daysLeft !== null ? ` (${translate('{n} gün', { n: d.daysLeft })})` : ''}` : '—'}</TableCell>
                   <TableCell><StatusBadge status={DOC_STATUS[d.status].tone} label={translate(DOC_STATUS[d.status].label)} /></TableCell>
-                  <TableCell align="right"><DocActions d={d} onEdit={() => setEdit({ ...d })} onRemove={() => remove.mutate(d.id)} onUpload={() => { setUploadFor(d.id); fileRef.current?.click(); }} onDownload={() => void download(d)} /></TableCell>
+                  <TableCell align="right"><DocActions d={d} onEdit={() => setEdit({ ...d })} onRemove={() => askRemove(d)} onUpload={() => { setUploadFor(d.id); fileRef.current?.click(); }} onDownload={() => void download(d)} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -511,8 +545,8 @@ export function DocumentsTab({ data }: { data: NetworkOverview }) {
                   {editable.map((b) => <MenuItem key={b.branchId} value={b.branchId}>{b.branchName}</MenuItem>)}
                 </TextField>
               )}
-              <TextField select required label={translate('Tür')} value={edit.kind ?? ''} onChange={(e) => setEdit({ ...edit, kind: e.target.value, title: edit.title || docs.kinds.find((k) => k.key === e.target.value)?.label })}>
-                {docs.kinds.map((k) => <MenuItem key={k.key} value={k.key}>{k.label}{k.required ? ' (zorunlu)' : ''}</MenuItem>)}
+              <TextField select required label={translate('Tür')} value={edit.kind ?? ''} onChange={(e) => setEdit({ ...edit, kind: e.target.value, title: !edit.title || edit.title === kindLabel(edit.kind) ? kindLabel(e.target.value) : edit.title })}>
+                {docs.kinds.map((k) => <MenuItem key={k.key} value={k.key}>{k.required ? translate('{tur} (zorunlu)', { tur: k.label }) : k.label}</MenuItem>)}
               </TextField>
               <TextField required label={translate('Belge adı')} value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
               <TextField label={translate('Belge no')} value={edit.number ?? ''} onChange={(e) => setEdit({ ...edit, number: e.target.value })} />
@@ -672,6 +706,9 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
   const [target, setTarget] = useState<Target>({});
   const [form, setForm] = useState({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false, approvalRequired: false });
   const [result, setResult] = useState<string | null>(null);
+  // Dağıtılmış görev varken önce onlar görünür; form istenince açılır.
+  const [open, setOpen] = useState(false);
+  const showForm = open || (!q.isLoading && !q.data?.length);
   const send = useAccountMutation((api, body: unknown) => api.post<{ created: number; skipped: { branchName: string }[] }>('/network/dispatches', body), ['network-dispatches', 'tasks']);
   const remind = useAccountMutation((api, id: string) => api.post<{ reminded: number }>(`/network/dispatches/${id}/remind`), ['network-dispatches']);
   const submit = (e: FormEvent) => {
@@ -682,17 +719,22 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
         onSuccess: (r) => {
           setResult(translate('{n} şubeye görev açıldı.', { n: r.created }) + (r.skipped.length ? ' ' + translate('Kapalı olduğu için atlananlar: {subeler}.', { subeler: r.skipped.map((s) => s.branchName).join(', ') }) : ''));
           setForm({ title: '', description: '', checklist: '', dueAt: '', urgent: false, photoRequired: false, approvalRequired: false });
+          setTarget({});
+          setOpen(false);
         },
       },
     );
   };
   return (
-    <Stack spacing={3}>
-      <Card sx={{ p: 2 }} component="form" onSubmit={submit} data-tour="ag-gorev">
+    <Stack spacing={2} data-tour="ag-gorev">
+      {result && <Alert severity="success" onClose={() => setResult(null)}>{result}</Alert>}
+      {!!q.data?.length && !open && (
+        <Box><Button variant="contained" startIcon={<AddIcon />} onClick={() => { send.reset(); setResult(null); setOpen(true); }} sx={{ width: { xs: '100%', sm: 'auto' } }}>{translate('Yeni görev')}</Button></Box>
+      )}
+      {showForm && <Card sx={{ p: 2 }} component="form" onSubmit={submit}>
         <Typography variant="h6" component="h2" sx={{ mb: 1 }}>{translate('Şubelere görev dağıt')}</Typography>
         <Stack spacing={2}>
           {send.error && <ErrorAlert error={send.error} />}
-          {result && <Typography color="success.main">{result}</Typography>}
           <TextField required label={translate('Görev')} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           <TextField label={translate('Açıklama')} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} multiline minRows={2} />
           <TextField label={translate('Kontrol listesi (her satıra bir madde)')} value={form.checklist} onChange={(e) => setForm({ ...form, checklist: e.target.value })} multiline minRows={2} />
@@ -703,9 +745,13 @@ export function DispatchTab({ data }: { data: NetworkOverview }) {
             {canApproval && <FormControlLabel control={<Switch checked={form.approvalRequired} onChange={(e) => setForm({ ...form, approvalRequired: e.target.checked })} />} label={translate('Bitince merkez onaylasın')} />}
           </Stack>
           <TargetPicker data={data} value={target} onChange={setTarget} />
-          <Box><Button type="submit" variant="contained" disabled={send.isPending || emptyTarget(target)}>{translate('Dağıt')}</Button></Box>
+          {emptyTarget(target) && <Typography variant="body2" color="text.secondary">{translate('Dağıtmak için bölge, format ya da şube seçin.')}</Typography>}
+          <Stack direction="row" spacing={1}>
+            <Button type="submit" variant="contained" disabled={send.isPending || emptyTarget(target)}>{translate('Dağıt')}</Button>
+            {!!q.data?.length && <Button onClick={() => setOpen(false)}>{translate('Vazgeç')}</Button>}
+          </Stack>
         </Stack>
-      </Card>
+      </Card>}
       {remind.data && <Typography color="text.secondary">{translate('{n} şubeye hatırlatma gitti.', { n: remind.data.reminded })}</Typography>}
       {q.isLoading ? <Loading /> : q.error ? <ErrorAlert error={q.error} onRetry={() => q.refetch()} /> : !q.data?.length ? (
         <EmptyState title={translate('Dağıtılmış görev yok')} text={translate('Bir görevi bölgeye, formata ya da seçtiğiniz şubelere tek seferde verin; tamamlanmayı şube şube izleyin.')} />

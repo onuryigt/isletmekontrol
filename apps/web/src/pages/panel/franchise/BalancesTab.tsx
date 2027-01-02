@@ -12,6 +12,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   FormControlLabel,
   Grid,
   MenuItem,
@@ -42,7 +43,7 @@ function AckChip({ row }: { row: BalanceRow }) {
   return <Chip size="small" color={row.lastAck.status === 'CONFIRMED' ? 'success' : 'warning'} label={label} />;
 }
 
-export function BalancesTab({ onStatement }: { onStatement(branchId: string): void }) {
+export function BalancesTab({ onStatement }: { onStatement(row: BalanceRow): void }) {
   const q = useBalances();
   const [dialog, setDialog] = useState<'entry' | 'transfer' | 'shared' | null>(null);
   const rows = q.data?.rows ?? [];
@@ -51,16 +52,16 @@ export function BalancesTab({ onStatement }: { onStatement(branchId: string): vo
     <Stack spacing={2}>
       <Grid container spacing={2}>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={t('Merkezin alacağı')} value={fmtMoney(q.data?.totals.receivable ?? 0)} note={t('Borçlu şubelerin toplamı')} />
+          <StatTile label={t('Merkezin alacağı')} value={q.data ? fmtMoney(q.data.totals.receivable) : '—'} note={t('Borçlu şubelerin toplamı')} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={t('Merkezin borcu')} value={fmtMoney(q.data?.totals.payable ?? 0)} note={t('Alacaklı şubelerin toplamı')} />
+          <StatTile label={t('Merkezin borcu')} value={q.data ? fmtMoney(q.data.totals.payable) : '—'} note={t('Alacaklı şubelerin toplamı')} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={t('Net bakiye')} value={fmtMoney(q.data?.totals.net ?? 0)} />
+          <StatTile label={t('Net bakiye')} value={q.data ? fmtMoney(q.data.totals.net) : '—'} />
         </Grid>
         <Grid size={{ xs: 6, md: 3 }}>
-          <StatTile label={t('İtirazlı ekstre')} value={String(q.data?.totals.disputed ?? 0)} note={t('Son yanıtı itiraz olan şube')} />
+          <StatTile label={t('İtirazlı ekstre')} value={q.data ? String(q.data.totals.disputed) : '—'} note={t('Son yanıtı itiraz olan şube')} />
         </Grid>
       </Grid>
       {manageable.length > 0 && (
@@ -87,18 +88,19 @@ export function BalancesTab({ onStatement }: { onStatement(branchId: string): vo
         card={(r) => ({
           title: r.branchName,
           subtitle: r.businessName,
-          amount: fmtMoney(r.balance),
-          amountLabel: t('Bakiye'),
+          // Telefonda artı eksi yerine kimin borçlu olduğu yazılır.
+          amount: fmtMoney(Math.abs(r.balance)),
+          amountLabel: r.balance > 0 ? t('Merkeze borcu') : r.balance < 0 ? t('Merkezden alacağı') : t('Bakiye'),
           tone: r.lastAck?.status === 'DISPUTED' ? 'warning' : undefined,
           fields: [
-            { label: t('Borç'), value: fmtMoney(r.debit) },
-            { label: t('Alacak'), value: fmtMoney(r.credit) },
-            { label: t('Son hareket'), value: r.lastEntryDate ? fmtDate(r.lastEntryDate) : '—' },
-            { label: t('Taslak fatura'), value: String(r.draftBills) },
-            { label: t('Ekstre'), value: <AckChip row={r} /> },
+            !!r.debit && { label: t('Borç'), value: fmtMoney(r.debit) },
+            !!r.credit && { label: t('Alacak'), value: fmtMoney(r.credit) },
+            { label: t('Son hareket'), value: r.lastEntryDate ? fmtDate(r.lastEntryDate) : t('Henüz yok') },
+            !!r.draftBills && { label: t('Taslak fatura'), value: String(r.draftBills) },
+            (!!r.lastAck || !!r.lastEntryDate) && { label: t('Ekstre'), value: <AckChip row={r} /> },
           ],
           actions: (
-            <Button size="small" onClick={() => onStatement(r.branchId)} aria-label={t('{branchName} ekstresi', { branchName: r.branchName })}>
+            <Button size="small" onClick={() => onStatement(r)} aria-label={t('{branchName} ekstresi', { branchName: r.branchName })}>
               {t('Ekstre')}
             </Button>
           ),
@@ -135,7 +137,7 @@ export function BalancesTab({ onStatement }: { onStatement(branchId: string): vo
                     <AckChip row={r} />
                   </TableCell>
                   <TableCell align="right">
-                    <Button size="small" onClick={() => onStatement(r.branchId)} aria-label={t('{branchName} ekstresi', { branchName: r.branchName })}>
+                    <Button size="small" onClick={() => onStatement(r)} aria-label={t('{branchName} ekstresi', { branchName: r.branchName })}>
                       {t('Ekstre')}
                     </Button>
                   </TableCell>
@@ -304,26 +306,15 @@ function SharedCostDialog({ branches, onClose }: { branches: Br[]; onClose(): vo
             ))}
           </Stack>
           {plan && (
-            <TableContainer>
-              <Table size="small" aria-label={t('Dağıtım önizlemesi')}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>{t('Şube')}</TableCell>
-                    <TableCell align="right">{t('Pay')}</TableCell>
-                    <TableCell align="right">{t('Tutar')}</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {plan.rows.map((r) => (
-                    <TableRow key={r.branchId}>
-                      <TableCell>{r.branchName}</TableCell>
-                      <TableCell align="right">{fmtPct(r.share, 2)}</TableCell>
-                      <TableCell align="right">{fmtMoney(r.amount)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+            <Stack component="ul" divider={<Divider component="li" aria-hidden />} spacing={1} aria-label={t('Dağıtım önizlemesi')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {plan.rows.map((r) => (
+                <Stack component="li" key={r.branchId} direction="row" spacing={1.5} alignItems="baseline">
+                  <Typography variant="body2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}><bdi>{r.branchName}</bdi></Typography>
+                  <Typography variant="body2" color="text.secondary">{fmtPct(r.share, 2)}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{fmtMoney(r.amount)}</Typography>
+                </Stack>
+              ))}
+            </Stack>
           )}
         </Stack>
       </DialogContent>

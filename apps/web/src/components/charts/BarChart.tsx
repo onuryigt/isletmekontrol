@@ -24,7 +24,8 @@ export interface BarPoint {
 }
 
 const HEIGHT = 150;
-const PAD_LEFT = 48;
+/** Eksen yazısına ayrılan en dar yer; uzun tutar yazısında genişler. */
+const MIN_LEFT = 48;
 const PAD_BOTTOM = 22;
 const PAD_TOP = 8;
 
@@ -55,12 +56,13 @@ export function BarChart({ title, points, axis, total }: { title: string; points
   const max = high > 0 || low >= 0 ? niceMax(high) : 0;
   // Eksi değer (ör. sayım fazlası) sıfır çizgisinin altına çizilir.
   const min = low < 0 ? -niceMax(-low) : 0;
-  const plotW = Math.max(120, width - PAD_LEFT);
   const plotH = HEIGHT - PAD_BOTTOM - PAD_TOP;
-  const slot = plotW / points.length;
-  const barW = slot >= 5 ? Math.min(24, slot - 2) : slot * 0.7;
   const y = (v: number) => PAD_TOP + ((max - v) / (max - min)) * plotH;
   const ticks = min < 0 ? [min, 0, ...(max > 0 ? [max] : [])] : [0, max / 2, max];
+  const left = Math.max(MIN_LEFT, 12 + 6.2 * Math.max(...ticks.map((v) => axis(v).length)));
+  const plotW = Math.max(120, width - left);
+  const slot = plotW / points.length;
+  const barW = slot >= 5 ? Math.min(24, slot - 2) : slot * 0.7;
   const labelW = Math.max(28, 10 + 6 * Math.max(...points.map((p) => p.label.length)));
   const labelEvery = Math.max(1, Math.ceil(labelW / slot));
   const hp = hover === null ? null : points[hover];
@@ -82,10 +84,10 @@ export function BarChart({ title, points, axis, total }: { title: string; points
         <svg direction="ltr" ref={svgRef} width={width} height={HEIGHT} role="img" aria-labelledby={titleId} style={{ display: 'block', overflow: 'visible' }}>
           {ticks.map((v) => (
             <g key={v}>
-              <line x1={PAD_LEFT} x2={PAD_LEFT + plotW} y1={y(v)} y2={y(v)} stroke={ds.line} strokeWidth={1} />
+              <line x1={left} x2={left + plotW} y1={y(v)} y2={y(v)} stroke={ds.line} strokeWidth={1} />
               {/* Sıfıra çok yakın uç sıfırın yazısına binmesin. */}
               {(v === 0 || Math.abs(y(v) - y(0)) >= 12) && (
-                <text x={PAD_LEFT - 8} y={y(v) + 4} textAnchor="end" fontSize={11} fill={ds.ink3}>
+                <text x={left - 8} y={y(v) + 4} textAnchor="end" fontSize={11} fill={ds.ink3}>
                   {axis(v)}
                 </text>
               )}
@@ -93,7 +95,7 @@ export function BarChart({ title, points, axis, total }: { title: string; points
           ))}
           {points.map((p, i) => {
             const top = y(p.value);
-            const x = PAD_LEFT + i * slot + (slot - barW) / 2;
+            const x = left + i * slot + (slot - barW) / 2;
             const h = Math.abs(y(0) - top);
             const r = Math.min(4, barW / 2, h);
             return (
@@ -113,11 +115,11 @@ export function BarChart({ title, points, axis, total }: { title: string; points
                   />
                 )}
                 {i % labelEvery === 0 && (
-                  <text x={PAD_LEFT + i * slot + slot / 2} y={HEIGHT - 6} textAnchor="middle" fontSize={11} fill={ds.ink3}>
+                  <text x={left + i * slot + slot / 2} y={HEIGHT - 6} textAnchor="middle" fontSize={11} fill={ds.ink3}>
                     {p.label}
                   </text>
                 )}
-                <rect data-testid={`bar-${p.key}`} x={PAD_LEFT + i * slot} y={PAD_TOP} width={slot} height={plotH} fill="transparent" onMouseEnter={() => setHover(i)} />
+                <rect data-testid={`bar-${p.key}`} x={left + i * slot} y={PAD_TOP} width={slot} height={plotH} fill="transparent" onMouseEnter={() => setHover(i)} />
               </g>
             );
           })}
@@ -128,7 +130,7 @@ export function BarChart({ title, points, axis, total }: { title: string; points
             sx={{
               position: 'absolute',
               top: 0,
-              left: Math.min(Math.max(0, PAD_LEFT + hover! * slot + slot / 2 - 80), Math.max(0, width - 160)),
+              left: Math.min(Math.max(0, left + hover! * slot + slot / 2 - 80), Math.max(0, width - 160)),
               width: 160,
               pointerEvents: 'none',
               bgcolor: 'background.paper',

@@ -4,6 +4,8 @@
  * projesinin hazır aşama listesi ve gecikme hesabı, lansman hazırlığı.
  */
 
+import { labelText, replyText } from '../i18n/label-text';
+
 export const BRANCH_STATUSES = ['PLANNED', 'OPENING', 'ACTIVE', 'RENOVATION', 'TEMP_CLOSED', 'CLOSED'] as const;
 export type BranchStatus = (typeof BRANCH_STATUSES)[number];
 
@@ -15,6 +17,9 @@ export const STATUS_LABEL: Record<BranchStatus, string> = {
   TEMP_CLOSED: 'Geçici kapalı',
   CLOSED: 'Kapandı',
 };
+
+/** Kayıttaki Türkçe hedef ("Bölge: Ege · 3 şube") istek dilinde; adlar olduğu gibi kalır. */
+export const targetText = (label: string) => label.split(' · ').map((x) => replyText(x)).join(' · ');
 
 /**
  * İzin verilen durum geçişleri. Kapanan şube yeniden yalnız "açılış
@@ -114,11 +119,11 @@ export function compliance(docs: readonly DocLike[], today: string) {
   for (const kind of required) {
     const own = docs.filter((d) => d.kind === kind.key);
     if (!own.length) {
-      missing.push(kind.label);
+      missing.push(labelText(kind.label));
       continue;
     }
     const statuses = own.map((d) => documentStatus(d.expiresOn, d.warnDays, today).status);
-    if (statuses.every((s) => s === 'EXPIRED')) expired.push(kind.label);
+    if (statuses.every((s) => s === 'EXPIRED')) expired.push(labelText(kind.label));
     else if (!statuses.some((s) => s === 'VALID' || s === 'NO_EXPIRY')) expiring++;
   }
   const met = required.length - missing.length - expired.length;
@@ -214,10 +219,10 @@ export function autoChecks(input: {
   const price = input.override?.price ?? item.price;
   const onSale = sameBusiness && item.active && !item.archived && input.override?.available !== false && price > 0;
   return [
-    { key: 'auto:business', label: 'Ürün şubenin menüsünde', ok: sameBusiness, hint: sameBusiness ? undefined : 'Ürün başka bir işletmenin menüsünde.' },
-    { key: 'auto:price', label: 'Şubede fiyatlı ve satışa açık', ok: onSale, hint: onSale ? undefined : 'Şube fiyatı yok ya da ürün şubede kapalı.' },
-    { key: 'auto:recipe', label: 'Reçetesi tanımlı', ok: sameBusiness && input.hasRecipe },
-    { key: 'auto:image', label: 'Ürün görseli var', ok: item.hasImage },
+    { key: 'auto:business', label: labelText('Ürün şubenin menüsünde'), ok: sameBusiness, hint: sameBusiness ? undefined : labelText('Ürün başka bir işletmenin menüsünde.') },
+    { key: 'auto:price', label: labelText('Şubede fiyatlı ve satışa açık'), ok: onSale, hint: onSale ? undefined : labelText('Şube fiyatı yok ya da ürün şubede kapalı.') },
+    { key: 'auto:recipe', label: labelText('Reçetesi tanımlı'), ok: sameBusiness && input.hasRecipe },
+    { key: 'auto:image', label: labelText('Ürün görseli var'), ok: item.hasImage },
   ];
 }
 

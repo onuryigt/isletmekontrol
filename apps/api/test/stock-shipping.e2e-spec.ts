@@ -506,6 +506,10 @@ describe('sevkiyat: teslim farkı ve ürün talepleri', () => {
       const again = await api(kmgr).post(`/stock/transfers/${t.id}/difference-invoice`).expect(409);
       expect(again.body.code).toBe('DIFFERENCE_DRAFT_EXISTS');
       expect((await auditActions('stock.transfer_difference_invoice_drafted')).some((l) => l.entityId === t.id)).toBe(true);
+      // Taslaklar silinirse ayrıntıdan kalkar ve yenisi açılabilir.
+      for (const i of d.body.invoices) await api(A).delete(`/finance/invoices/${i.id}`).expect(204);
+      expect((await api(kmgr).get(`/stock/transfers/${t.id}`).expect(200)).body.differenceInvoices).toEqual([]);
+      await api(kmgr).post(`/stock/transfers/${t.id}/difference-invoice`).expect(201);
     });
   });
 });

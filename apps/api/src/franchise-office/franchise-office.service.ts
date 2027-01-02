@@ -184,7 +184,7 @@ export class FranchiseOfficeService {
         const busy = await tx.franchiseFeeItem.count({ where: { branchId: dto.hqBranchId, archivedAt: null } });
         if (busy) throw new ConflictException('Bu şubenin ücret kalemleri var; merkez şubesi kendine ücret faturası kesemez. Önce kalemleri arşivleyin.');
         const entries = await tx.franchiseLedgerEntry.count({ where: { branchId: dto.hqBranchId, voidedAt: null } });
-        if (entries) throw new ConflictException('Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez.');
+        if (entries) throw new ConflictException('Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez. Hareketleri ekstreden iptal edin ya da merkez için ayrı bir şube seçin.');
       }
       const updatedByName = await this.myName(tx, access);
       const data = { hqBranchId: dto.hqBranchId, vatRate: dto.vatRate, updatedByName };

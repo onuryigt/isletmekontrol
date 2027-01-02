@@ -1243,7 +1243,7 @@ export class StockTransfersService {
       requests: await requestsOfTransfer(tx, id),
       invoices: invoices.filter((i) => seen.has(i.branchId)),
       /** Teslim farkından açılmış fark (iade) faturası taslakları. */
-      differenceInvoices: (await tx.ledgerInvoice.findMany({ where: { differenceOfTransferId: id }, select: { id: true, kind: true, status: true, documentNo: true, branchId: true, grandTotal: true }, orderBy: { createdAt: 'asc' } })).filter((i) => seen.has(i.branchId)),
+      differenceInvoices: (await tx.ledgerInvoice.findMany({ where: { differenceOfTransferId: id, deletedAt: null }, select: { id: true, kind: true, status: true, documentNo: true, branchId: true, grandTotal: true }, orderBy: { createdAt: 'asc' } })).filter((i) => seen.has(i.branchId)),
       can: {
         edit: (t.status === 'IN_TRANSIT' || t.status === 'PREPARING') && !t.invoiced && coversSource,
         dispatch: t.status === 'PREPARING' && coversSource,

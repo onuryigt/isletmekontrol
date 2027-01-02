@@ -156,7 +156,7 @@ const sozluk: Record<string, string> = {
   "Bu şubenin bilgilerini değiştiremezsiniz.": "You cannot change this branch's details.",
   "Bu şubenin durumunu değiştiremezsiniz.": "You cannot change this branch's status.",
   "Bu şubenin hazırlığını işaretleyemezsiniz.": "You cannot mark this branch's readiness.",
-  "Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez.": "This branch's head office account has transactions; it cannot be selected as the head office branch.",
+  "Bu şubenin merkez carisinde hareket var; merkez şubesi seçilemez. Hareketleri ekstreden iptal edin ya da merkez için ayrı bir şube seçin.": "This branch's head office account has transactions; it cannot be selected as the head office branch. Void the transactions on the statement or choose a separate branch for head office.",
   "Bu şubenin merkez carisine yazamazsınız.": "You cannot post to this branch's head office account.",
   "Bu şubenin merkez carisini göremezsiniz.": "You cannot view this branch's head office account.",
   "Bu şubenin raporunu göremezsiniz.": "You cannot view this branch's report.",
