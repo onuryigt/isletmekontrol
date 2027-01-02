@@ -152,6 +152,24 @@ describe('QR menü taslağı', () => {
     expect(Object.fromEntries(products.map((x) => [x.itemId, x.rank]))).toEqual({ [KEK]: 0, [TOST]: 5, [CAY]: 9 });
   });
 
+  it('kategoriler kısa listede sürüklenerek sıralanır, ürünleri birlikte taşınır; aramada liste kapanır', async () => {
+    const user = userEvent.setup();
+    const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ [`PUT ${DRAFT}`]: draftOf() }) });
+    const box = await section();
+    await user.click(box.getByText('Kategori sırası'));
+    const list = within(box.getByRole('list', { name: 'Kategori sırası' }));
+    expect(list.getAllByRole('listitem').map((x) => x.textContent)).toEqual(['İçecekler', 'Yiyecekler']);
+    list.getByRole('button', { name: 'Yiyecekler: sırasını değiştir' }).focus();
+    await user.keyboard(' {ArrowUp} ');
+    await waitFor(() => expect(list.getAllByRole('listitem').map((x) => x.textContent)).toEqual(['Yiyecekler', 'İçecekler']));
+    await user.click(box.getByRole('button', { name: 'Taslağı kaydet' }));
+    await waitFor(() => expect(api.find('PUT', DRAFT)).toHaveLength(1));
+    const { products } = (api.find('PUT', DRAFT)[0].body as { content: { products: { itemId: string; rank: number }[] } }).content;
+    expect(products.sort((a, b) => a.rank - b.rank).map((x) => x.itemId)).toEqual([TOST, KEK, CAY]);
+    await user.type(box.getByLabelText('Ürün ara'), 'kek');
+    expect(box.queryByText('Kategori sırası')).toBeNull();
+  });
+
   it('bir menü için ayrı sıra yazılır, ortak sıra değişmez; ortak sıraya dönülür', async () => {
     const user = userEvent.setup();
     const { api } = renderApp(PAGE, { ...signedIn, routes: routes({ [`GET ${BASE}`]: panel({ channelRank: true }), [`PUT ${DRAFT}`]: draftOf() }) });
