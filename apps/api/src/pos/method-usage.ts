@@ -44,22 +44,23 @@ export function methodUsage(rows: MethodUse[], methods: UsedMethod[], today: str
     (a && b && beats(b, a) ? { reason, from: a.id, to: b.id, fromCount: count(a), toCount: count(b) } : null);
 
   // Adisyondaki büyük düğme: türünün, hızlı ödemesi açık ilk yöntemi (`fastMethods`, `shortcutMethods`).
-  const big = new Map<string, UsedMethod>();
   let swap: MethodSwap | null = null;
   for (const kind of ['CARD', 'CASH']) {
     const [first, ...rest] = methods.filter((m) => m.kind === kind && m.fast && till.fastPayment);
     if (!first) continue;
-    big.set(kind, first);
     swap ??= swapOf('MAIN', first, best(rest));
   }
   if (!swap) {
     const visible = methods.filter((m) => !special(m) || m.kind !== 'ACCOUNT' || till.accounts);
     const always = visible.filter((m) => !m.restricted && (!special(m) || !SOMETIMES.has(m.kind)));
     const back = always.length > MOST_BUTTONS ? best(always.slice(DIRECT)) : undefined;
-    // Öne geçen kart büyük düğmeyi ya da boştaki F9'u (nakitte F8) öteki karttan almamalı; öne geçtiği yer herkeste düğme olmalı.
-    const first = back && ['CARD', 'CASH'].includes(back.kind) && big.get(back.kind) !== back ? visible.filter((m) => m === big.get(m.kind) || m === visible.find((x) => x.kind === m.kind)).filter((m) => m.kind === back.kind) : [];
-    const limit = Math.max(-1, ...first.filter((m) => m !== back).map((m) => visible.indexOf(m)));
-    const open = visible.slice(0, DIRECT).filter((m, i) => i > limit && always.includes(m) && big.get(m.kind) !== m);
+    // Büyük düğme ve boştaki F8/F9 türünün ilkine aittir; role kapalı yöntemi görmeyen kasiyerde bir sonrakine. Hiçbiri yerinden oynamaz.
+    const firsts = new Set(['CARD', 'CASH'].flatMap((kind) => [methods, methods.filter((m) => !m.restricted)].flatMap((list) => {
+      const own = list.filter((m) => m.kind === kind);
+      return [own[0], own.find((m) => m.fast)];
+    })).filter((m) => m !== undefined));
+    const limit = back && !firsts.has(back) ? Math.max(-1, ...[...firsts].filter((m) => m.kind === back.kind).map((m) => visible.indexOf(m))) : -1;
+    const open = visible.slice(0, DIRECT).filter((m, i) => i > limit && always.includes(m) && !firsts.has(m));
     const least = open.reduce<UsedMethod | undefined>((a, b) => (a && count(a) <= count(b) ? a : b), undefined);
     swap = swapOf('MENU', least, back);
   }

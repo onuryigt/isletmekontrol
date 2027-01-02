@@ -32,7 +32,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 
 import { ArchiveToggle, type ArchiveView } from '../../../components/table/ArchiveToggle';
@@ -49,6 +49,9 @@ import { CurrencyRates } from './CurrencyRates';
 import { MethodSwapHint, MethodUseNote } from './PaymentMethodUsage';
 import { PAYMENT_SHORTCUTS } from '../../../lib/posD1a';
 import { t as translate } from '../../../i18n';
+
+/** Yan bilgi listeyi en çok bu kadar bekletir. */
+const USAGE_WAIT_MS = 2_500;
 
 /** Liste satırı: POS-5 alanları eski sunucuda gelmeyebilir. */
 type MethodRow = Omit<PosPaymentMethodRow, 'kind' | 'terminalType'> & MethodPos5 & { kind: string; terminalType?: string };
@@ -125,8 +128,15 @@ export function PosPaymentMethodsPage() {
   const reorder = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
   const swap = useAccountMutation((api, ids: string[]) => api.put('/pos/payment-methods/order', { businessId, ids }), POS_METHODS_INVALIDATE);
   const narrow = useNarrow();
-  // Kullanım satırları liste çizildikten sonra gelip altındaki düğmeleri kaydırmasın; okunamazsa beklenmez.
-  const waiting = !!methods.data?.usage && usage.isPending && !usage.failureCount;
+  // Kullanım satırları liste çizildikten sonra gelip altındaki düğmeleri kaydırmasın; okunamazsa ya da gecikirse beklenmez.
+  const asked = !!methods.data?.usage && usage.isPending && !usage.failureCount;
+  const [late, setLate] = useState('');
+  useEffect(() => {
+    if (!asked || !businessId) return;
+    const timer = setTimeout(() => setLate(businessId), USAGE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [asked, businessId]);
+  const waiting = asked && late !== businessId;
   // D1-4: yalnız açık yöntemler sıralanır.
   const all = (methods.data?.methods ?? []) as MethodRow[];
   const active = all.filter((m) => !m.archived).sort((a, b) => a.sortOrder - b.sortOrder);

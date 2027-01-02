@@ -70,6 +70,16 @@ describe('ödeme yöntemlerinin kasadaki kullanımı', () => {
       const later = [m('kart'), m('nakit', 'CASH'), m('yemek', 'MEAL_CARD'), m('havale', 'OTHER'), m('mavi')];
       expect(swap(later, uses('kart', 201), uses('mavi', 121))).toMatchObject({ reason: 'MENU', from: 'yemek', to: 'mavi' });
     });
+    it('hızlı ödeme kapalıyken de F9 alan ilk kart yerinden oynamaz', () => {
+      const list = [m('nakit', 'CASH'), m('yemek', 'MEAL_CARD'), m('kart'), m('mavi'), m('havale', 'OTHER')];
+      const read = (rows: MethodUse[]) => methodUsage(rows, list, TODAY, { fastPayment: false, accounts: true }).swap;
+      expect(read([...uses('havale', 75), ...uses('yemek', 75)])).toBeNull();
+      expect(read(uses('havale', 75))).toMatchObject({ from: 'yemek', to: 'havale' });
+    });
+    it('role kapalı kartın ardındaki kart, onu görmeyen kasiyerin büyük düğmesidir', () => {
+      const list = [m('ozel', 'CARD', { restricted: true }), m('nakit', 'CASH'), m('kart'), m('havale', 'OTHER'), m('y1', 'MEAL_CARD'), m('y2', 'MEAL_CARD')];
+      expect(swap(list, uses('y2', 75))).toBeNull();
+    });
     it('sadakat ve ödenmez menüyü doldurmuş sayılmaz ama ardındaki yer düğme de sayılmaz', () => {
       const special = [m('puan', 'LOYALTY', off), m('odenmez', 'UNPAID', off), ...five];
       expect(swap(special.slice(0, 6), uses('y1', 75))).toBeNull();

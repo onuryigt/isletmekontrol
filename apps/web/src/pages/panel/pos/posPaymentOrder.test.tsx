@@ -127,6 +127,11 @@ describe('ödeme yöntemi sırası ve hızlı ödeme (D1-4, D1-10)', () => {
     expect(await screen.findByRole('table', { name: 'Ödeme yöntemleri' })).toBeInTheDocument();
   });
 
+  it('kullanım yanıtı hiç gelmezse liste birkaç saniyede açılır', async () => {
+    renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({ 'GET /pos/payment-methods': withUsage, 'GET /pos/payment-methods/usage': () => new Promise(() => undefined) }) });
+    expect(await screen.findByRole('table', { name: 'Ödeme yöntemleri' }, { timeout: 5_000 })).toBeInTheDocument();
+  });
+
   it('ödeme ekranında menüde kalan yöntem için başka cümle; kullanım ucunu tanımayan sunucuya sorulmaz', async () => {
     const view = renderApp('/panel/satis-ekrani/odeme-yontemleri', { ...signedIn, routes: routes({
       'GET /pos/payment-methods': withUsage,
