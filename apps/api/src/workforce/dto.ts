@@ -236,6 +236,8 @@ export class CreateTaskDto {
   @IsOptional() @IsUUID() templateId?: string;
   /** Şube bitirince kapanmaz, merkez onayı bekler. Yalnız işletme ya da hesap kapsamındaki görev yöneticisi. */
   @IsOptional() @IsBoolean() approvalRequired?: boolean;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 /** "Yeni acil görev" kısayolu: yalnızca başlık ve şube zorunlu; ekip görevi, tek seferlik, acil. */
@@ -573,6 +575,8 @@ export class CreateOpenShiftDto {
   @IsISO8601() startsAt: string;
   @IsISO8601() endsAt: string;
   @IsOptional() @Transform(trim) @IsString() @MaxLength(200) note?: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class OpenShiftQueryDto {

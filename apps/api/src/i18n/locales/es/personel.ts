@@ -976,6 +976,7 @@ const sozluk: Record<string, string> = {
   "Format: {format}": "Formato: {format}",
   "Hammadde": "Materia prima",
   "Mamul": "Producto terminado",
+  "Görev verildi": "Tarea asignada",
 };
 
 export default sozluk;

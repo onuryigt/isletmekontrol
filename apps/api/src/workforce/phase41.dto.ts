@@ -115,6 +115,8 @@ export class CreateOvertimeDto {
   @Transform(trim) @IsString() @Length(3, 300) note: string;
   /** Eklerken onaylanmış sayılır (varsayılan: evet). */
   @IsOptional() @IsBoolean() approve?: boolean;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class DecideOvertimeDto {

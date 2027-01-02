@@ -5,6 +5,7 @@ import { currentLanguage } from '../i18n/language';
 import { tmsg } from '../i18n/msg';
 import { Access } from '../access/access';
 import { audit } from '../audit/audit';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { PrismaService, Tx } from '../db/prisma.service';
 import { membersCoveringPerson } from '../notifications/recipients';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -255,15 +256,22 @@ export class OvertimeService {
     const day = parseDay(dto.workDate);
     if (!day) throw new BadRequestException('Tarih biçimi geçersiz.');
     if (day.getTime() > Date.now() + DAY) throw new BadRequestException('İleri bir güne fazla mesai eklenemez.');
-    return this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['overtime'], dto);
+    return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
       if (!access.coversBranch(MANAGE, branch)) throw new ForbiddenException('Bu şubenin fazla mesailerini yönetme yetkiniz yok.');
       if (dto.membershipId === access.membershipId && !access.isOwner) throw new ForbiddenException('Kendinize fazla mesai ekleyemezsiniz.');
+      if (request && (await seenRequest(tx, access, request))) {
+        const old = (await tx.overtimeRecord.findUnique({ where: { id: request.id } })) as Row | null;
+        if (!old || old.status === 'CANCELLED') requestReused();
+        return { ...(await this.views(tx, access, [old]))[0], duplicate: true };
+      }
       await loadActiveMember(tx, dto.membershipId);
       if (!worksAt(await workplacesOf(tx, dto.membershipId), branch.id)) throw new BadRequestException('Bu kişi bu şubede çalışmıyor.');
       const approve = dto.approve !== false;
       const row = (await tx.overtimeRecord.create({
         data: {
+          id: request?.id,
           accountId: access.accountId,
           branchId: branch.id,
           membershipId: dto.membershipId,
@@ -278,7 +286,7 @@ export class OvertimeService {
           decidedAt: approve ? new Date() : null,
         },
       })) as Row;
-      await audit(tx, access, { action: 'overtime.created', entityType: 'OvertimeRecord', entityId: row.id, meta: { membershipId: row.membershipId, workDate: dto.workDate, minutes: dto.minutes, approved: approve } });
+      await audit(tx, access, { action: 'overtime.created', entityType: 'OvertimeRecord', entityId: row.id, meta: { membershipId: row.membershipId, workDate: dto.workDate, minutes: dto.minutes, approved: approve }, request });
       await this.notifications.notifyLocalized(tx, access.accountId, {
         kind: 'OVERTIME_DECIDED',
         title: (lang) => t(lang, '{tarih} için {sure} fazla mesai eklendi', { tarih: dto.workDate.split('-').reverse().join('.'), sure: minutesText(dto.minutes) }),
@@ -290,7 +298,7 @@ export class OvertimeService {
         exclude: access.membershipId,
       });
       return (await this.views(tx, access, [row]))[0];
-    });
+    }));
   }
 
   private async decideIn(tx: Tx, access: Access, id: string, dto: DecideOvertimeDto) {
