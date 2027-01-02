@@ -739,7 +739,8 @@ export function useTicket(
             .then(stored => ({ stored, outcome: Promise.resolve({ status: 'queued' as const, entry: stored }) }));
         }
         if (other && !otherSame()) throw reserved ? review() : otherChanged();
-        return rt.submit({ ...draft, cmd }, other ?? undefined);
+        const entry = { ...draft, cmd };
+        return other ? rt.submit(entry, other) : rt.submit(entry);
       };
       const review = (saved = false) => {
         const amount = fmtMoney(cmd.amount ?? left);
