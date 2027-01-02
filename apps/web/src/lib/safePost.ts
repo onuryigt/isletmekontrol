@@ -138,10 +138,13 @@ export function createSafePost({ keepAfterSuccess = false, onHold, timeoutMs }: 
 
 export type SafePost = ReturnType<typeof createSafePost>;
 
+/** Takılan bağlantıda kaydeden pencere kilitli kalmasın: bu süreden sonra yanıt kayıp sayılır. */
+export const SAVE_TIMEOUT_MS = 45_000;
+
 /** Formun ömrü boyunca aynı taslak. */
 export function useSafePost(options: SafePostOptions = {}): SafePost {
   const keepAfterSuccess = !!options.keepAfterSuccess;
-  const { timeoutMs } = options;
+  const { timeoutMs = SAVE_TIMEOUT_MS } = options;
   const hold = useRef(options.onHold);
   hold.current = options.onHold;
   return useMemo(() => createSafePost({ keepAfterSuccess, timeoutMs, onHold: (id) => hold.current?.(id) }), [keepAfterSuccess, timeoutMs]);

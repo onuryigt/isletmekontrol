@@ -8,7 +8,7 @@ import { kgText } from '../../../lib/posCatalog';
 import { weighedTotal, needsDialog, itemGroups, itemUnitPrice, optionSelectionFromPicks, setSelectionFromPicks, setUnitPrice } from '../../../lib/posOptions';
 import { ALL, demoImagePosition, filterItems, imageSrc } from '../CatalogPane';
 import './order-entry.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ticketPrices } from '../ticketPrices';
 import { useLanguage, useSharedText } from '../terminalLanguage';
 import { errorText } from '../../../components/common';
@@ -18,9 +18,9 @@ import type { SaleItem, SalePackage } from '../../../lib/pos';
 import { OptionDialog, type OptionDialogResult } from '../OptionDialog';
 import { SetMenuDialog, type SetMenuDialogResult } from '../SetMenuDialog';
 import { newOpId, type PosApi } from '../posApi';
-import { AddressBook } from './AddressBook';
+import { AddressBook, PastOrders } from './AddressBook';
 import { droppedNotesText, type DroppedNote } from '../droppedNotes';
-import { carriers, payments, type Board, type Line } from './types';
+import { carriers, payments, type Board, type Customer, type Line } from './types';
 
 const DELIVERY_NOTE_MAX = 300;
 const deliveryPresets = ['Kapı no', 'Zili çalma', 'Çatal-kaşık istemiyor', 'Kapıya as'];
@@ -31,7 +31,9 @@ export const PRESET_ENGLISH: Record<string, string> = { 'Kapı no': 'Door no.', 
 export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { orderTypes?: string[]; remote: boolean; api: PosApi['delivery']; b: Board; phone: string; done: (id?: string, notice?: string) => void }) {
   const [query, setQuery] = useState('');
   const [op] = useState(newOpId);
-  const [customer, setCustomer] = useState<{ id: string; name: string; addressId?: string; address?: string }>();
+  const [customer, setCustomer] = useState<{ id: string; name: string; addressId?: string; address?: string; card: Customer }>();
+  /** Arayanın adresi bir kez kendiliğinden seçilir; değiştirmek isteyen kasiyere yeniden seçilmez. */
+  const [autoPick, setAutoPick] = useState(!!phone);
   const [lookup, setLookup] = useState(phone);
   const [type, setType] = useState('DELIVERY');
   const [platform, setPlatform] = useState(b.bridgeMode || (!remote && b.branch.phone) ? '' : b.platforms.find(p => p.state === 'OPEN' && !carriers[p.platform])?.platform ?? '');
@@ -83,6 +85,18 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
   const total = subtotal + (quote?.fee ?? 0);
   // An earlier payment cannot be carried to another customer or basket, even at the same total.
   useEffect(() => { setConfirmedOnline(false); }, [cart, subtotal, channel, customer, pay, typeName, invalidType, quote, zoned]);
+  /** Tekrarla gelen teslim notu ve ait olduğu müşteri ile adres. */
+  const carried = useRef<{ note: string; to: string }>(undefined);
+  const placeOf = (c: Customer, addressId?: string) => c.id + ':' + (addressId ?? '');
+  /** Eski siparişin ürünleri ve ödeme türü; notu yalnız aynı adrese gidiyorsa. */
+  function repeatCart(c: Customer, addressId?: string) {
+    const last = c.last!;
+    setCart(last.items);
+    setPay(last.paymentChannel === 'ONLINE' ? '' : last.paymentChannel);
+    const same = (last.addressId ?? '') === (addressId ?? '');
+    setNote(same ? last.note ?? '' : '');
+    carried.current = same && last.note ? { note: last.note, to: placeOf(c, addressId) } : undefined;
+  }
   function add(product: SaleItem) {
     if (product.saleUnit === 'KG' || needsDialog(product)) {
       setEditor({ item: product });
@@ -163,9 +177,10 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
       <div role="group" aria-label={tr('Teslim şekli', 'Delivery method')} className="dispatch-type">
         <button type="button" aria-pressed={type === 'DELIVERY'} onClick={() => {
           if (type !== 'DELIVERY' && !customer?.addressId) setCustomer(undefined);
+          setAutoPick(false);
           setType('DELIVERY');
         }}>{tr('Paket', 'Delivery')}</button>
-        <button type="button" aria-pressed={type === 'TAKEAWAY'} onClick={() => setType('TAKEAWAY')}>{tr('Gel-al', 'Takeaway')}</button>
+        <button type="button" aria-pressed={type === 'TAKEAWAY'} onClick={() => { setAutoPick(false); setType('TAKEAWAY'); }}>{tr('Gel-al', 'Takeaway')}</button>
       </div>
       {type === 'DELIVERY' && (choices.length > 1 || !courierAvailable) && <label>{tr('Teslimatı yapan', 'Delivered by')}<select value={courier} onChange={e => setCourier(e.target.value)}>
         {!courierAvailable && <option value={courier} disabled>{tr('Bağlantı kapandı', 'Connection closed')}</option>}
@@ -173,19 +188,27 @@ export function OrderForm({ api, b, phone, remote, done, orderTypes = [] }: { or
       </select></label>}
     </div></div>
     <div className="order-entry__section stack"><h3>{tr('Müşteri ve teslimat', 'Customer and delivery')}</h3>
-    {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || tr('Adres seçilmedi', 'No address chosen') : tr('Gel-al', 'Takeaway')}</p></div><button onClick={() => { setLookup(phone); setCustomer(undefined); }}>{tr('Müşteri değiştir', 'Change customer')}</button></div> :
-      <AddressBook zonesActive={zoned} key={lookup} api={api} phone={lookup} onPick={(c, a) => { setLookup(c.phone); setCustomer({ id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
+    {customer ? <div className="order-entry__customer row spread"><div><strong>{customer.name}</strong><p>{type === 'DELIVERY' ? customer.address || tr('Adres seçilmedi', 'No address chosen') : tr('Gel-al', 'Takeaway')}</p></div><button onClick={() => { setAutoPick(false); setLookup(phone); setCustomer(undefined); }}>{tr('Müşteri değiştir', 'Change customer')}</button></div> :
+      <AddressBook zonesActive={zoned} key={lookup} api={api} phone={lookup} autoPick={autoPick} onPick={(c, a) => { setAutoPick(false); if (carried.current && carried.current.to !== placeOf(c, a?.id)) { if (note === carried.current.note) setNote(''); carried.current = undefined; } setLookup(c.phone); setCustomer({ card: c, id: c.id, name: c.name, addressId: a?.id, address: a?.address }); setType(a ? 'DELIVERY' : 'TAKEAWAY'); }}
         onRepeat={c => {
           const last = c.last!;
           const address = c.addresses.find(a => a.id === last.addressId);
           setLookup(c.phone);
           setCustomer(last.ticket.orderType === 'DELIVERY' && !address && courier !== 'PLATFORM' ? undefined
-            : { id: c.id, name: c.name, addressId: address?.id, address: address?.address });
+            : { card: c, id: c.id, name: c.name, addressId: address?.id, address: address?.address });
           setType(last.ticket.orderType);
-          setCart(last.items);
-          setPay(last.paymentChannel === 'ONLINE' ? '' : last.paymentChannel);
-          setNote(last.note ?? '');
-        }} />}</div>
+          setAutoPick(false);
+          repeatCart(c, address?.id);
+        }} />}
+    {customer && !cart.length && <>
+      {customer.card.last && <div className="row spread order-entry__last"><small>{tr('Son sipariş', 'Last order')}{customer.card.last.ticket.orderType === 'TAKEAWAY' && <> · {tr('Gel-al', 'Takeaway')}</>}{customer.card.last.ticket.total != null && <> · {fmtMoney(customer.card.last.ticket.total)}</>}<br />
+        {customer.card.last.items.map(l => {
+          const item = pkg?.items.find(i => i.id === l.menuItemId);
+          return `${item?.saleUnit === 'KG' ? kgText(l.quantity) + ' kg' : l.quantity} × ${item?.name ?? (pkg ? tr('Ürün bulunamadı', 'Item not found') : '…')}`;
+        }).join(', ')}</small>
+        <button type="button" onClick={() => repeatCart(customer.card, customer.addressId)}>{tr('Aynısını tekrarla', 'Repeat the same')}</button></div>}
+      <PastOrders api={api} c={customer.card} onRepeat={c => repeatCart(c, customer.addressId)} />
+    </>}</div>
     <form className="stack" autoComplete="off" onSubmit={async e => {
       e.preventDefault();
       const f = new FormData(e.currentTarget);

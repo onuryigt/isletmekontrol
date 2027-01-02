@@ -765,7 +765,7 @@ function KeyDialog({ source, branches, onClose }: { source: SalesSource; branche
   }
 
   return (
-    <Dialog open onClose={created ? undefined : onClose} maxWidth="md" fullWidth>
+    <Dialog open onClose={created || create.isPending ? undefined : onClose} maxWidth="md" fullWidth>
       <DialogTitle>{created ? translate('Anahtar oluşturuldu') : translate('Kasa anahtarı oluştur')}</DialogTitle>
       <DialogContent>
         {!created ? (
@@ -807,7 +807,7 @@ function KeyDialog({ source, branches, onClose }: { source: SalesSource; branche
       <DialogActions>
         {!created ? (
           <>
-            <Button onClick={onClose}>{translate('Vazgeç')}</Button>
+            <Button onClick={onClose} disabled={create.isPending}>{translate('Vazgeç')}</Button>
             <Button variant="contained" disabled={!branchId || create.isPending} onClick={() => create.mutate(undefined, { onSuccess: (r) => setCreated({ key: r.key, name: r.name }) })}>
               {translate('Oluştur')}
             </Button>

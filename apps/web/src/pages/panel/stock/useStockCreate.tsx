@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { ApiError, type Api } from '../../../api/client';
 import { ConfirmDialog } from '../../../components/common';
 import { t } from '../../../i18n';
-import { answerLost, assertOnline, createSafePost } from '../../../lib/safePost';
+import { answerLost, assertOnline, createSafePost, SAVE_TIMEOUT_MS } from '../../../lib/safePost';
 import { useSession } from '../../../lib/session';
 
 type StockPath = '/stock/entries' | '/stock/wastes' | '/stock/transfers';
@@ -39,7 +39,7 @@ export function useStockCreate(onClose: () => void, path: StockPath, invalidate:
   const [confirming, setConfirming] = useState(false);
   /** Gönderilen isteğin kimliği: yarım kalan taslakla saklanır, yenilenen sayfa aynı isteği sürdürür. */
   const [requestId, setRequestId] = useState<string | null>(null);
-  const draft = useMemo(() => createSafePost({ timeoutMs: 45_000, onHold: setRequestId }), [accountId, user?.id, path]);
+  const draft = useMemo(() => createSafePost({ timeoutMs: SAVE_TIMEOUT_MS, onHold: setRequestId }), [accountId, user?.id, path]);
 
   async function create<T>(body: Record<string, unknown>) {
     const { force, confirmPriceDeviation, confirmOpenOrder, ...fields } = body;

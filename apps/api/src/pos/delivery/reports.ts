@@ -26,6 +26,7 @@ import { tableCodes } from '../qr/table-codes';
 import { shownShares } from '../qr/call-shares';
 import { seenView } from '../qr/feedback-seen';
 import { lookedNotSold } from '../qr/looked-not-sold';
+import { dissatisfied, feedbackTopics, ownWords, topicsOf } from '../qr/feedback-topics';
 import { feedbackBills } from '../qr/low-scores';
 import { menuLinks } from '../qr/menu';
 import { hiddenByCategory, hiddenCategoryIds, loadVisibilityCategories } from '../qr/visibility';
@@ -480,7 +481,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   });
   const allFeedback = await tx.posQrFeedback.findMany({
     where: { accountId: s.accountId, branchId, createdAt }, orderBy: { createdAt: 'desc' },
-    select: { id: true, stars: true, mood: true, recommend: true, comment: true, createdAt: true, tableId: true, seenAt: true, seenByName: true },
+    select: { id: true, stars: true, mood: true, recommend: true, comment: true, formId: true, createdAt: true, tableId: true, seenAt: true, seenByName: true },
   });
   // Görüldü süzgeci yalnız listeyi daraltır; toplamlar aralığın bütün görüşlerinindir.
   const listed = allFeedback.filter(f => seen === undefined || !!f.seenAt === seen).slice(0, 300);
@@ -493,10 +494,11 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
   const tableIds = [...new Set(allFeedback.flatMap(f => f.tableId ? [f.tableId] : []))];
   const tableNames = new Map((tableIds.length ? await tx.posTable.findMany({ where: { branchId, id: { in: tableIds } }, select: { id: true, name: true } }) : []).map(t => [t.id, t.name]));
   const { bills, causes } = await feedbackBills(tx, s, allFeedback);
-  const feedback = listed.map(({ tableId, seenAt, seenByName, ...f }) => ({
+  const words = await ownWords(tx, { accountId: s.accountId, branchId, createdAt, formId: { not: null } }, allFeedback);
+  const feedback = listed.map(({ tableId, formId: _form, seenAt, seenByName, ...f }) => ({
     ...f, ...seenView({ seenAt, seenByName }), table: tableId ? tableNames.get(tableId) ?? null : null,
     complaint: complaints.has(f.id) ? { id: complaints.get(f.id)!.id, number: complaints.get(f.id)!.number } : null,
-    bill: bills.get(f.id) ?? null,
+    bill: bills.get(f.id) ?? null, topics: dissatisfied(f) ? topicsOf(words.get(f.id)!.comment) : [],
   }));
   const rated = allFeedback.filter(f => f.stars != null);
   const recommended = allFeedback.filter(f => f.recommend != null);
@@ -554,7 +556,7 @@ export async function qrReport(tx: Tx, s: BranchScope, from?: string, to?: strin
     },
     categories: [...byCategory].map(([name, n]) => ({ name: name || null, clicks: n, shareBp: share(n, clicks) })).sort((a, b) => b.clicks - a.clicks),
     /** Düşük puanlı hesaplarda öne çıkanlar; üçten azsa `null`. */
-    lowScores: causes,
+    lowScores: causes, topics: feedbackTopics([...words.values()]),
     feedback, timezone: s.timezone, hours, answerSeconds: mean(calls.map(c => (Number(c.answeredAt) - Number(c.createdAt)) / 1000)),
     products: productRows,
     /** "Yanına ister misiniz?" sonucu. Ürüne ya da menüye daraltılan raporda ve öneri gösterilmediyse `null`. */
