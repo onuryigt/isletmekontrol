@@ -1,0 +1,17 @@
+/** #713: kasada adres defteri: telefon başka adla kayıtlı; koru/değiştir, çift ve yavaş ikinci dokunuş, yeni adres seçili gelir. EN, SEC=koru|degistir */
+import { sql } from '../lib/db.mjs'; import { ownerApi } from '../lib/http.mjs'; import { enterPin, pair, sleep } from '../lib/pos.mjs'; import { seed } from '../lib/seed.mjs'; import { addMudur } from '../lib/mudur.mjs';
+export default { name: 'zyx266', title: 'Adres defterinde ad çakışması', timeoutMs: 240_000, async run(t) {
+  const EN = +(process.env.EN || 1366), SEC = process.env.SEC || 'koru', J = JSON.stringify; const s = await seed(), { owner } = s, api = ownerApi(owner), B = owner.branchId; const duz = (x) => x.replace(/\s+/g, ' '); await addMudur(api, B);
+  await api.post(`/pos/delivery/${B}/import`, { rows: [{ name: 'Ayşe Kaya', kind: 'Bireysel', phone: '05327000011', address: 'Eski Sokak 1' }] });
+  const bak = async () => J(await sql('SELECT name, phone FROM pos_customers WHERE account_id=$1', [owner.accountId]).catch(async (e) => [e.message])) + J(await sql(`SELECT address FROM pos_addresses WHERE account_id=$1`, [owner.accountId]).catch((e) => [e.message]));
+  const { page: p } = await t.newDevice('Kasa', { contextOptions: { viewport: { width: EN, height: EN < 700 ? 844 : 768 } } }); p.setDefaultTimeout(6000); p.on('pageerror', (e) => t.log('SAYFA HATASI ' + e.message)); const istek = []; p.on('response', (r) => { if (r.request().method() === 'POST' && /delivery/.test(r.url())) istek.push(r.url().split('/').slice(-1)[0] + ':' + r.status()); });
+  const foto = (ad) => p.screenshot({ path: `${process.env.OUT}-zyx266-${ad}-${EN}.png` }); await pair(p, s.terminals[0].code); await enterPin(p, 'Mine Müdür', '8642'); await sleep(1500);
+  try {
+    await p.goto('/satis/paket'); await sleep(2000); await p.getByRole('button', { name: /telefon siparişi/i }).click(); await sleep(1000); await p.getByRole('button', { name: 'Yeni müşteri' }).click(); await sleep(600);
+    const f = p.locator('.address-book form'); t.log('alanlar ' + duz(await f.innerText()).slice(0, 400)); const al = (i) => f.locator('input').nth(i); t.log('etiket ' + J(await f.locator('label').allInnerTexts()).slice(0, 500));
+    await f.getByLabel('Ad', { exact: true }).fill('Mehmet Demir'); await f.getByLabel('Telefon', { exact: true }).fill('05327000011'); await f.getByLabel('Adres', { exact: true }).fill('Yeni Cadde 9'); 
+    const k = f.getByRole('button', { name: 'Kaydet' }); await k.scrollIntoViewIfNeeded(); const kutu = await k.boundingBox(); await k.dblclick(); await sleep(1500); t.log('çift sonra ' + istek.join(',') + ' ' + duz(await f.innerText().catch(() => 'form kapandı')).slice(-420)); await foto('soru'); t.log('kayıt ' + await bak());
+    const alt = await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? e.tagName + ' ' + (e.textContent || '').slice(0, 60) : ''; }, [kutu.x + kutu.width / 2, kutu.y + kutu.height / 2]); t.log('Kaydet’in yerinde şimdi: ' + alt);
+    await f.getByRole('button', { name: SEC === 'koru' ? /Kayıtlı adı koru/ : /Adı değiştir/ }).dblclick(); await sleep(2000); t.log('seçim sonra ' + istek.join(',') + ' ' + duz(await p.locator('.order-entry__section').filter({ hasText: 'Müşteri ve teslimat' }).innerText().catch(() => '?')).slice(0, 300)); await foto('sonra'); t.log('kayıt ' + await bak());
+  } catch (e) { t.log('!! ' + e.message.slice(0, 400)); await foto('hata'); }
+} };
