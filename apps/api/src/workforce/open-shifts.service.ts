@@ -115,8 +115,6 @@ export class OpenShiftsService {
   async create(access: Access, dto: CreateOpenShiftDto) {
     const { start, end } = parseShiftTimes(dto.startsAt, dto.endsAt);
     const now = Date.now();
-    if (start.getTime() <= now) throw new BadRequestException('Açık vardiya ileri bir saat için yayınlanabilir.');
-    if (start.getTime() > now + MAX_AHEAD_DAYS * DAY) throw new BadRequestException(tmsg('En fazla {gun} gün sonrası için yayınlanabilir.', { gun: MAX_AHEAD_DAYS }));
     const request = requestKey(access, ['open-shift'], dto);
     return refuseReused(request, this.db.run(access, async (tx) => {
       const branch = await loadBranch(tx, dto.branchId, { active: true });
@@ -126,6 +124,9 @@ export class OpenShiftsService {
         if (!old || old.status === 'CANCELLED') requestReused();
         return { ...(await this.managerView(tx, old as OpenShiftRow, now)), duplicate: true };
       }
+      // Tekrar, vardiya başladıktan sonra da gelebilir: saat yalnız yeni kayıtta denetlenir.
+      if (start.getTime() <= now) throw new BadRequestException('Açık vardiya ileri bir saat için yayınlanabilir.');
+      if (start.getTime() > now + MAX_AHEAD_DAYS * DAY) throw new BadRequestException(tmsg('En fazla {gun} gün sonrası için yayınlanabilir.', { gun: MAX_AHEAD_DAYS }));
       const row = await tx.openShift.create({
         data: {
           id: request?.id,

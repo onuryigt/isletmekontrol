@@ -286,6 +286,23 @@ describe('panel isteğinin tekrarı', () => {
     expect(await count(c)).toBe(before);
   });
 
+  it('açık vardiyanın tekrarı, vardiya başladıktan sonra da ilk kaydı bulur; yeni istek ileri saat ister', async () => {
+    const c = cases['açık vardiya'];
+    const start = Date.now() + 2_000;
+    const body = { ...c.body, startsAt: new Date(start).toISOString(), endsAt: new Date(start + 4 * 3_600_000).toISOString(), clientRequestId: randomUUID() };
+    await post(c, body).expect(201);
+    await new Promise((done) => setTimeout(done, start - Date.now() + 200));
+    expect((await post(c, body).expect(201)).body).toMatchObject({ id: body.clientRequestId, duplicate: true });
+    await post(c, { ...body, clientRequestId: randomUUID() }).expect(400);
+  });
+
+  it('verilen görev işlem geçmişinde şubeyle süzülünce görünür', async () => {
+    const c = cases['görev'], clientRequestId = randomUUID();
+    await post(c, { ...c.body, clientRequestId }).expect(201);
+    const { items } = (await api(A).get('/audit-trail').query({ entityId: clientRequestId, branchId: A.branchId }).expect(200)).body;
+    expect(items.map((x: any) => x.action)).toEqual(['task.created']);
+  });
+
   it('iptal edilen siparişin, talebin, iş emrinin ve arşivlenen sabit maliyetin tekrarı 409 alır', async () => {
     const reason = { reason: 'Yanlış kayıt' };
     const closing: [Name, (id: string) => request.Test][] = [

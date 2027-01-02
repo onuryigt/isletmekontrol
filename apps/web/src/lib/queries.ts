@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type {
@@ -62,6 +62,7 @@ import type {
   MyAckDocuments,
 } from '../api/types';
 import { assertOnline, mayHaveSaved, neverSent } from './safePost';
+import { withWriteTimeout } from './writeTimeout';
 import { ApiError } from '../api/client';
 import { useSession } from './session';
 import { currentLanguage, t } from '../i18n';
@@ -276,7 +277,8 @@ export function useReportBusy(busy: boolean, report: (busy: boolean) => void) {
 }
 
 export function useAccountMutation<TVars, TRes = unknown>(fn: (api: ReturnType<typeof useSession>['api'], vars: TVars) => Promise<TRes>, invalidate: string[]) {
-  const { api } = useSession();
+  const session = useSession().api;
+  const api = useMemo(() => withWriteTimeout(session), [session]);
   const qc = useQueryClient();
   return useMutation({
     // Bağlantı yokken bekletilen kayıt, bağlantı dönünce kişiden habersiz yazılmasın: hemen hata görünür.

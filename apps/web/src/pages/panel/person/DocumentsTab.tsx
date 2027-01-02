@@ -280,6 +280,7 @@ export function DocumentDialog(props: { membershipId: string; personName: string
   const [note, setNote] = useState(doc?.note ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<unknown>(null);
+  const [uploading, setUploading] = useState(false);
 
   // Düzenlenen belgenin türü arşivlenmiş olabilir: listede yine görünsün.
   const options: Pick<PersonnelDocumentType, 'id' | 'name' | 'hasExpiry' | 'warnDays'>[] = [...(types.data ?? [])];
@@ -301,12 +302,16 @@ export function DocumentDialog(props: { membershipId: string; personName: string
         if (file && saved?.id) {
           const form = new FormData();
           form.append('file', file);
+          // Belge yazıldı: dosya giderken ikinci kez kaydedilmez, pencere kapatılabilir.
+          setUploading(true);
           try {
             await api.upload(`/personnel/documents/${saved.id}/file`, form);
           } catch (err) {
             // Belge kaydedildi, dosya yüklenemedi: pencere açık kalır, hata gösterilir.
             setFileError(err);
             return;
+          } finally {
+            setUploading(false);
           }
         }
         props.onClose();
@@ -381,8 +386,8 @@ export function DocumentDialog(props: { membershipId: string; personName: string
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={props.onClose} disabled={save.isPending}>{fileError ? translate('Kapat') : translate('Vazgeç')}</Button>
-          <Button type="submit" variant="contained" disabled={save.isPending || !!fileError || !typeId || (needsExpiry && !expiresOn) || dateOrder}>
+          <Button onClick={props.onClose} disabled={save.isPending}>{fileError || uploading ? translate('Kapat') : translate('Vazgeç')}</Button>
+          <Button type="submit" variant="contained" disabled={save.isPending || uploading || !!fileError || !typeId || (needsExpiry && !expiresOn) || dateOrder}>
             {translate('Kaydet')}
           </Button>
         </DialogActions>
