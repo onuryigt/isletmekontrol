@@ -1,7 +1,8 @@
 /**
  * Panel kayıtlarında yanıtı kaybolan isteğin tekrarı (docs/istek-tekrari.md): gider, personel
  * ödemesi, finans belgesi, diğer ödeme, merkez cari, sadakat, puan, hakediş, demirbaş, sabit maliyet,
- * satın alma talebi ve siparişi, iş emri, fazla mesai, açık vardiya, görev ve ürün talebi.
+ * satın alma talebi ve siparişi, iş emri, fazla mesai, açık vardiya, görev, ürün talebi, izin
+ * bakiyesi düzeltmesi ve ödeme sözü.
  */
 import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
@@ -20,7 +21,7 @@ const ENDPOINTS = [
   'gider', 'personel ödemesi', 'numarasız belge', 'diğer ödeme', 'merkez cari', 'mahsup', 'ortak gider',
   'sadakat kazanım', 'sadakat kullanım', 'sadakat düzeltme', 'sadakat onaylı düzeltme', 'personel puanı', 'prim puanı', 'hakediş', 'demirbaş',
   'sabit maliyet', 'satın alma talebi', 'sipariş', 'öneriden sipariş', 'iş emri',
-  'fazla mesai', 'açık vardiya', 'görev', 'acil görev', 'ürün talebi',
+  'fazla mesai', 'açık vardiya', 'görev', 'acil görev', 'ürün talebi', 'izin bakiyesi', 'ödeme sözü',
 ] as const;
 type Name = (typeof ENDPOINTS)[number];
 interface Case {
@@ -134,6 +135,8 @@ describe('panel isteğinin tekrarı', () => {
       'görev': { path: '/tasks', body: { branchId: A.branchId, title: 'Vitrin', targetKind: 'PERSON', assignees: [{ membershipId: staff.membershipId }, { membershipId: both.membershipId }] }, rows: 2, count: 'tasks WHERE urgent = false', changed: [{ title: 'Depo' }, { assignees: [{ membershipId: staff.membershipId }] }], elsewhere: { body: { branchId: branch2 } } },
       'acil görev': { path: '/tasks/urgent', body: { branchId: A.branchId, title: 'Su kaçağı' }, count: 'tasks WHERE urgent = true', changed: [{ title: 'Elektrik' }], elsewhere: { path: '/tasks' } },
       'ürün talebi': { path: '/stock/product-requests', body: { warehouseId: depo, supplyWarehouseId: depo2, lines: [line] }, count: 'stock_product_requests WHERE true', changed: [{ note: 'x' }, { lines: [{ ...line, quantity: 5 }] }], elsewhere: { body: { warehouseId: depo2, supplyWarehouseId: depo } } },
+      'izin bakiyesi': { path: `/leave-balances/${staff.membershipId}/adjustments`, body: { effectiveOn: day, days: 2, kind: 'CORRECTION', note: 'Devir' }, count: 'leave_balance_adjustments WHERE true', changed: [{ days: 3 }, { kind: 'PAID_OUT' }], elsewhere: { path: `/leave-balances/${both.membershipId}/adjustments` } },
+      'ödeme sözü': { path: `/finance/parties/${supplierId}/payment-promises`, body: { promiseDate: day, amount: 10_000 }, count: 'ledger_payment_promises WHERE true', changed: [{ amount: 10_001 }, { note: 'x' }], elsewhere: { path: `/finance/parties/${supplier2}/payment-promises` } },
     } as Record<Name, Case>;
     otherAccount = { ...cases.gider, body: expense(B.branchId, first(await category(B))) };
     await db.query('UPDATE loyalty_programs SET adjust_approval_limit = 1000 WHERE business_id = $1', [A.businessId]);
@@ -295,6 +298,8 @@ describe('panel isteğinin tekrarı', () => {
       ['açık vardiya', (id) => api(A).post(`/open-shifts/${id}/cancel`).send({})],
       ['görev', (id) => api(A).delete(`/tasks/${id}`)],
       ['ürün talebi', (id) => api(A).post(`/stock/product-requests/${id}/cancel`).send({})],
+      ['izin bakiyesi', (id) => api(A).delete(`/leave-adjustments/${id}`)],
+      ['ödeme sözü', (id) => api(A).post(`/finance/payment-promises/${id}/cancel`).send(reason)],
       ['sabit maliyet', (id) => api(A).post(`/finance/recurring-costs/${id}/archive`).send({})],
     ];
     for (const [name, close] of closing) {

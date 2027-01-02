@@ -104,6 +104,8 @@ export class LeaveAdjustmentDto {
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(-365) @Max(365) days: number;
   @IsIn(['OPENING', 'CORRECTION', 'PAID_OUT']) kind: 'OPENING' | 'CORRECTION' | 'PAID_OUT';
   @Transform(trim) @IsString() @MinLength(3, { message: 'Açıklama yazın (en az 3 harf).' }) @MaxLength(300) note: string;
+  /** Yanıtı kaybolan isteğin tekrarını tanır (docs/istek-tekrari.md). */
+  @IsOptional() @IsUUID() clientRequestId?: string | null;
 }
 
 export class WorkConditionDto {

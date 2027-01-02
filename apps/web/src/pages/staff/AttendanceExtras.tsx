@@ -49,7 +49,7 @@ export function SecondConfirmDialog({ need, busy, error, onConfirm, onClose }: {
   const [overtime, setOvertime] = useState(true);
   const [note, setNote] = useState('');
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('{islem}: emin misiniz?', { islem: t(CONFIRM_TITLE[need.kind]) })}</DialogTitle>
       <DialogContent>
         {error && !confirmRequired(error) ? <ErrorAlert error={error} /> : null}
@@ -67,7 +67,7 @@ export function SecondConfirmDialog({ need, busy, error, onConfirm, onClose }: {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('Vazgeç')}</Button>
+        <Button onClick={onClose} disabled={busy}>{t('Vazgeç')}</Button>
         <Button variant="contained" disabled={busy} onClick={() => onConfirm({ confirm: need.kind, ...(late ? { overtime, overtimeNote: overtime && note.trim() ? note.trim() : undefined } : {}) })}>
           {need.kind === 'EARLY_IN' ? t('Evet, giriş yap') : t('Evet, çıkış yap')}
         </Button>
@@ -182,7 +182,7 @@ function OperationalDialog({ kind, branches, preferred, onClose }: { kind: Opera
     if (!missingBranch && !m.isPending) m.mutate(undefined, { onSuccess: onClose });
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={m.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form onSubmit={submit}>
         <DialogTitle>{t(def.label)}</DialogTitle>
         <DialogContent>
@@ -203,7 +203,7 @@ function OperationalDialog({ kind, branches, preferred, onClose }: { kind: Opera
           <TextField fullWidth margin="normal" multiline minRows={2} label={def.noteRequired ? t('Neden (zorunlu)') : t('Not')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} required={def.noteRequired} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={m.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={missingBranch || m.isPending || (def.noteRequired && note.trim().length < 3)}>
             {t('Talebi gönder')}
           </Button>
@@ -219,7 +219,7 @@ function DeclareOvertimeDialog({ records, onClose }: { records: AttendanceRecord
   const [note, setNote] = useState('');
   const m = useAccountMutation((api) => api.post<OvertimeRow>('/overtime/declare', { attendanceRecordId: recordId, minutes: Number(minutes), note: note.trim() || undefined }), KEYS);
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={m.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -240,7 +240,7 @@ function DeclareOvertimeDialog({ records, onClose }: { records: AttendanceRecord
           <TextField fullWidth margin="normal" multiline minRows={2} label={t('Not')} value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} helperText={t('Yöneticiniz onaylayınca puantaja işlenir.')} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={m.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={m.isPending || !recordId || !Number(minutes)}>
             {t('Bildir')}
           </Button>
@@ -281,7 +281,7 @@ function CorrectionDialog({ records, branches, onClose }: { records: AttendanceR
     setOutAt(r?.clockOutAt ? localInput(r.clockOutAt) : '');
   };
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open onClose={m.isPending ? undefined : onClose} maxWidth="xs" fullWidth>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -313,7 +313,7 @@ function CorrectionDialog({ records, branches, onClose }: { records: AttendanceR
           <TextField fullWidth margin="normal" multiline minRows={2} label={t('Neden (zorunlu)')} value={reason} onChange={(e) => setReason(e.target.value)} slotProps={{ htmlInput: { maxLength: 300 } }} required helperText={t('Yöneticiniz onaylayınca kayıt düzeltilir; eski ve yeni saatler geçmişte saklanır.')} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('Vazgeç')}</Button>
+          <Button onClick={onClose} disabled={m.isPending}>{t('Vazgeç')}</Button>
           <Button type="submit" variant="contained" disabled={m.isPending || !inAt || reason.trim().length < 3}>
             {t('Talebi gönder')}
           </Button>

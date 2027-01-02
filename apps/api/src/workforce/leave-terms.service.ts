@@ -22,6 +22,7 @@ import { Access } from '../access/access';
 import { audit } from '../audit/audit';
 import { changed } from '../audit/changes';
 import { PrismaService, Tx } from '../db/prisma.service';
+import { refuseReused, requestKey, requestReused, seenRequest } from '../db/request-repeat';
 import { lockRow } from '../db/row-lock';
 import { formatDayRange, LEAVE_TYPE_LABEL, leaveTypeLabel } from '../notifications/format';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -527,12 +528,18 @@ export class LeaveTermsService {
     // Açılışta 0 "önceki izinlere bakıldı, düşülecek gün yok" demektir.
     if (dto.days === 0 && dto.kind !== 'OPENING') throw new BadRequestException('Gün sıfır olamaz.');
     if (!parseDay(dto.effectiveOn)) throw new BadRequestException('Tarih geçersiz.');
-    await this.db.run(access, async (tx) => {
+    const request = requestKey(access, ['leave-adjustment', membershipId], dto);
+    const duplicate = await refuseReused(request, this.db.run(access, async (tx) => {
       const { m } = await this.person(tx, access, membershipId, ['LEAVE_MANAGE']);
       if (m.id === access.membershipId && !access.isOwner) throw new ForbiddenException('Kendi bakiyenizi düzeltemezsiniz.');
+      if (request && (await seenRequest(tx, access, request))) {
+        // Silinen düzeltmenin tekrarı onu geri getirmez.
+        if (!(await tx.leaveBalanceAdjustment.findUnique({ where: { id: request.id }, select: { id: true } }))) requestReused();
+        return true;
+      }
       const days = dto.kind === 'PAID_OUT' ? -Math.abs(dto.days) : dto.days;
       const row = await tx.leaveBalanceAdjustment.create({
-        data: { accountId: access.accountId, membershipId: m.id, effectiveOn: parseDay(dto.effectiveOn)!, days, kind: dto.kind, note: dto.note, createdById: access.userId },
+        data: { id: request?.id, accountId: access.accountId, membershipId: m.id, effectiveOn: parseDay(dto.effectiveOn)!, days, kind: dto.kind, note: dto.note, createdById: access.userId },
       });
       this.notifications.signal('LEAVES', [m.id]);
       await audit(tx, access, {
@@ -540,9 +547,11 @@ export class LeaveTermsService {
         entityType: 'LeaveBalanceAdjustment',
         entityId: row.id,
         meta: { person: m.user.fullName, days, kind: dto.kind, effectiveOn: dto.effectiveOn, note: dto.note },
+        request,
       });
-    });
-    return this.personBalance(access, membershipId);
+      return false;
+    }));
+    return { ...(await this.personBalance(access, membershipId)), ...(duplicate ? { duplicate } : {}) };
   }
 
   async removeAdjustment(access: Access, id: string) {
