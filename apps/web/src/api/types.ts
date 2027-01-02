@@ -988,6 +988,8 @@ export interface AttendanceMe {
   branches: WorkBranch[];
   recent: AttendanceRecord[];
   upcomingShifts: Shift[];
+  /** Şu an saatlik izindeyse iznin bittiği an. */
+  hourlyLeaveUntil?: string | null;
   /** Çıkışı unutulmuş açık kayıt; kişi "içeride" sayılmaz, yeni girişte kapatılır. */
   missingClockOut?: { clockInAt: string; branchName: string } | null;
   /** 41. aşama: günlük mola hakkı kullanımı ve işletmenin giriş-çıkış kuralları. */

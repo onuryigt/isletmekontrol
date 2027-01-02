@@ -39,6 +39,8 @@ export function MyFilePage() {
   const [sent, setSent] = useState(false);
   const withdraw = useAccountMutation<void>((api) => api.delete('/personnel/my-file/changes'), PROFILE_INVALIDATE);
   const data = file.data;
+  // Süresi geçen, yaklaşan ya da eksik belge varsa belgeler bilgilerin üstüne çıkar.
+  const docsFirst = !!data && (data.missingDocuments.length > 0 || data.documents.some((d) => d.status === 'EXPIRED' || d.status === 'EXPIRING'));
 
   return (
     <StaffShell title={t('Dosyam')}>
@@ -79,6 +81,7 @@ export function MyFilePage() {
             )}
             {!data.pendingChange && data.lastDecision && <LastDecision change={data.lastDecision} />}
 
+            {docsFirst && <Documents data={data} />}
             <Card sx={{ p: 2 }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
                 <Typography variant="h6" component="h2">
@@ -92,24 +95,37 @@ export function MyFilePage() {
                 {t('Kimlik numarası ve banka bilgileriniz şifreli saklanır; burada yalnızca son haneleri görünür.')}
               </Typography>
               <Stack spacing={2.5}>
-                {PROFILE_SECTIONS.map((s) => (
-                  <Box key={s.key} component="section" aria-label={t(s.title)}>
-                    <Typography variant="subtitle2" sx={{ mb: 1 }}>
-                      {t(s.title)}
-                    </Typography>
-                    <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2, rowGap: 1.5, m: 0 }}>
-                      {s.fields.map((f) => (
-                        <Fact key={f.field} label={t(f.label)}>
-                          {f.sensitive ? sensitiveText(data.profile, f.field) : profileValueText(f.field, (data.profile as unknown as Record<string, string | number | null>)[f.field])}
-                        </Fact>
-                      ))}
+                {PROFILE_SECTIONS.map((s) => {
+                  const rows = s.fields.map((f) => ({ field: f.field, label: t(f.label), text: f.sensitive ? sensitiveText(data.profile, f.field) : profileValueText(f.field, (data.profile as unknown as Record<string, string | number | null>)[f.field]) }));
+                  const filled = rows.filter((r) => r.text);
+                  // Boş alanlar tek satırda toplanır; telefonda yirmi kez "Girilmemiş" okunmaz.
+                  const empty = rows.filter((r) => !r.text);
+                  return (
+                    <Box key={s.key} component="section" aria-label={t(s.title)}>
+                      <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                        {t(s.title)}
+                      </Typography>
+                      {filled.length > 0 && (
+                        <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2, rowGap: 1.5, m: 0, mb: empty.length ? 1.5 : 0 }}>
+                          {filled.map((r) => (
+                            <Fact key={r.field} label={r.label}>
+                              {r.text}
+                            </Fact>
+                          ))}
+                        </Box>
+                      )}
+                      {empty.length > 0 && (
+                        <Typography variant="body2" color="text.secondary">
+                          {t('Girilmemiş: {alanlar}', { alanlar: empty.map((r) => r.label).join(', ') })}
+                        </Typography>
+                      )}
                     </Box>
-                  </Box>
-                ))}
+                  );
+                })}
               </Stack>
             </Card>
 
-            <Documents data={data} />
+            {!docsFirst && <Documents data={data} />}
             <Records data={data} />
           </Stack>
         )

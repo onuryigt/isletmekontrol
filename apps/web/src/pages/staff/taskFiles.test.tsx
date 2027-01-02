@@ -20,6 +20,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('görev dosyaları', () => {
   it('dosya eklenir; sunucunun reddi ekranda yazılır', async () => {
     const { api } = mount(task({ files: [] }), { 'POST /tasks/g1/files': reply(400, { statusCode: 400, code: 'FILE_UNSAFE', message: 'Bu PDF eklenemez.' }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Klima: fotoğraf ya da not ekle' }));
     expect(await screen.findByRole('button', { name: 'PDF ya da görsel ekle' })).toBeEnabled();
     fireEvent.change(screen.getByTestId('dosya-g1'), { target: { files: [new File(['%PDF-'], 'a.pdf', { type: 'application/pdf' })] } });
     await waitFor(() => expect(api.find('POST', '/tasks/g1/files')).toHaveLength(1));
@@ -28,12 +29,23 @@ describe('görev dosyaları', () => {
 
   it('10 MB üstü dosya gönderilmez', async () => {
     const { api } = mount(task({ files: [] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Klima: fotoğraf ya da not ekle' }));
     await screen.findByRole('button', { name: 'PDF ya da görsel ekle' });
     const big = new File(['x'], 'b.pdf', { type: 'application/pdf' });
     Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
     fireEvent.change(screen.getByTestId('dosya-g1'), { target: { files: [big] } });
     expect(await screen.findByText(/^Dosya en çok 10/)).toBeVisible();
     expect(api.find('POST', '/tasks/g1/files')).toHaveLength(0);
+  });
+
+  it('istenmeyen ekler düğmenin ardındadır, zorunlu olan açık durur', async () => {
+    mount(task({ files: [], completionNote: null, checklist: [{ id: 'a', text: 'Filtre', done: false }, { id: 'b', text: 'Gaz', done: false, photoRequired: true }] }));
+    expect(await screen.findByRole('button', { name: 'Tamamladım' })).toBeDisabled();
+    expect(screen.getAllByText('Fotoğraf')).toHaveLength(1);
+    expect(screen.queryByLabelText('Klima açıklaması')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Klima: fotoğraf ya da not ekle' }));
+    expect(screen.getByLabelText('Klima açıklaması')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Klima: fotoğraf ya da not ekle' })).not.toBeInTheDocument();
   });
 
   it('yalnız kaldırabileceği dosyada kaldırma çıkar ve onay ister; dolu görevde ekleme yok', async () => {
@@ -61,6 +73,7 @@ describe('görev dosyaları', () => {
 
   it('eski sunucuda dosya bölümü yoktur', async () => {
     mount(task());
+    await userEvent.click(await screen.findByRole('button', { name: 'Klima: fotoğraf ya da not ekle' }));
     await screen.findByRole('button', { name: 'Fotoğraf ekle' });
     expect(screen.queryByRole('button', { name: 'PDF ya da görsel ekle' })).not.toBeInTheDocument();
   });
